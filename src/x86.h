@@ -13,6 +13,10 @@ enum { F_CF = 0x1, F_PF = 0x4, F_AF = 0x10, F_ZF = 0x40, F_SF = 0x80,
 typedef struct x86_cpu {
     uint32_t r[8];
     uint32_t eip, eflags, fs_base;
+    /* x87 FPU (stack registers kept as double) */
+    double st[8];
+    int fp_top;
+    uint16_t fcw, fsw;
     uint64_t icount;
     int stopped;               /* nonzero = stop requested */
     char stop_reason[160];

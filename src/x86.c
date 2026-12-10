@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include <math.h>
 
 x86_hle_fn x86_hle;
 
@@ -210,6 +211,224 @@ static void strop(x86_cpu *c, uint8_t opc) {
     }
 }
 
+
+/* ===================== x87 FPU ===================== */
+static double *ST(x86_cpu *c, int i) { return &c->st[(c->fp_top + i) & 7]; }
+static void fpush(x86_cpu *c, double v) { c->fp_top = (c->fp_top - 1) & 7; c->st[c->fp_top] = v; }
+static void fpop(x86_cpu *c) { c->fp_top = (c->fp_top + 1) & 7; }
+static double frnd(x86_cpu *c, double v) {
+    switch ((c->fcw >> 10) & 3) { case 0: return nearbyint(v); case 1: return floor(v); case 2: return ceil(v); default: return trunc(v); }
+}
+static void fcmp(x86_cpu *c, double a, double b) {
+    c->fsw &= ~0x4500;
+    if (isnan(a) || isnan(b)) c->fsw |= 0x4500;
+    else if (a < b) c->fsw |= 0x0100;
+    else if (a == b) c->fsw |= 0x4000;
+}
+static void fcomi(x86_cpu *c, double a, double b) {
+    c->eflags &= ~(F_ZF | F_PF | F_CF);
+    if (isnan(a) || isnan(b)) c->eflags |= F_ZF | F_PF | F_CF;
+    else if (a < b) c->eflags |= F_CF;
+    else if (a == b) c->eflags |= F_ZF;
+}
+static double farith(int op, double a, double b) {
+    switch (op) { case 0: return a + b; case 1: return a * b; case 4: return a - b; case 5: return b - a; case 6: return a / b; default: return b / a; }
+}
+static uint32_t sw_top(x86_cpu *c) { return (c->fsw & ~0x3800u) | ((uint32_t)c->fp_top << 11); }
+static void fstore_int(x86_cpu *c, uint32_t addr, int sz, double v, int trunc_mode) {
+    double r = trunc_mode ? trunc(v) : frnd(c, v);
+    if (sz == 2) { int16_t x = (isnan(r) || r > 32767.0 || r < -32768.0) ? (int16_t)0x8000 : (int16_t)r; wr(addr, 2, (uint16_t)x); }
+    else if (sz == 4) { int32_t x = (isnan(r) || r > 2147483647.0 || r < -2147483648.0) ? (int32_t)0x80000000 : (int32_t)r; wr(addr, 4, (uint32_t)x); }
+    else { int64_t x = (isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) ? INT64_MIN : (int64_t)r; memcpy((void *)(uintptr_t)addr, &x, 8); }
+}
+static double fload_int(uint32_t addr, int sz) {
+    if (sz == 2) return (double)(int16_t)rd(addr, 2);
+    if (sz == 4) return (double)(int32_t)rd(addr, 4);
+    int64_t x; memcpy(&x, (void *)(uintptr_t)addr, 8); return (double)x;
+}
+static double fload_f32(uint32_t a) { float f; memcpy(&f, (void *)(uintptr_t)a, 4); return f; }
+static double fload_f64(uint32_t a) { double d; memcpy(&d, (void *)(uintptr_t)a, 8); return d; }
+static double ext2dbl(uint32_t a) {
+    uint64_t m; uint16_t se; memcpy(&m, (void *)(uintptr_t)a, 8); memcpy(&se, (void *)(uintptr_t)(a + 8), 2);
+    int e = se & 0x7fff, sgn = se >> 15; double v;
+    if (e == 0 && m == 0) v = 0.0;
+    else if (e == 0x7fff) v = (m << 1) ? NAN : INFINITY;
+    else v = ldexp((double)m, e - 16383 - 63);
+    return sgn ? -v : v;
+}
+static void dbl2ext(uint32_t a, double d) {
+    uint64_t m = 0; uint16_t se = 0;
+    if (signbit(d)) se = 0x8000;
+    if (d == 0.0) { /* zero */ }
+    else if (isinf(d)) { se |= 0x7fff; m = 0x8000000000000000ull; }
+    else if (isnan(d)) { se |= 0x7fff; m = 0xC000000000000000ull; }
+    else { int e; double f = frexp(fabs(d), &e); m = (uint64_t)ldexp(f, 64); se |= (uint16_t)(e - 1 + 16383); }
+    memcpy((void *)(uintptr_t)a, &m, 8); memcpy((void *)(uintptr_t)(a + 8), &se, 2);
+}
+
+static void fpu(x86_cpu *c, uint8_t opc, uint32_t start) {
+    op_t o; int sub; modrm(c, &o, &sub);
+    int mem = !o.isreg, i = o.reg;
+    double b;
+    switch (opc) {
+    case 0xd8: case 0xdc: case 0xda: case 0xde:
+        if (mem) {
+            b = opc == 0xd8 ? fload_f32(o.addr) : opc == 0xdc ? fload_f64(o.addr) : fload_int(o.addr, opc == 0xda ? 4 : 2);
+            if (sub == 2 || sub == 3) { fcmp(c, *ST(c, 0), b); if (sub == 3) fpop(c); }
+            else *ST(c, 0) = farith(sub, *ST(c, 0), b);
+            return;
+        }
+        if (opc == 0xd8) {
+            b = *ST(c, i);
+            if (sub == 2 || sub == 3) { fcmp(c, *ST(c, 0), b); if (sub == 3) fpop(c); }
+            else *ST(c, 0) = farith(sub, *ST(c, 0), b);
+            return;
+        }
+        if (opc == 0xdc || opc == 0xde) {
+            if (opc == 0xde && sub == 3 && i == 1) { fcmp(c, *ST(c, 0), *ST(c, 1)); fpop(c); fpop(c); return; }
+            if (sub == 2 || sub == 3) { fcmp(c, *ST(c, 0), *ST(c, i)); if (sub == 3 || opc == 0xde) fpop(c); return; }
+            static const int map[8] = {0, 1, 0, 0, 5, 4, 7, 6};
+            *ST(c, i) = farith(map[sub], *ST(c, i), *ST(c, 0));
+            if (opc == 0xde) fpop(c);
+            return;
+        }
+        /* da register forms */
+        if (sub <= 3) {
+            int cf = !!(c->eflags & F_CF), zf = !!(c->eflags & F_ZF), pf = !!(c->eflags & F_PF);
+            int t = sub == 0 ? cf : sub == 1 ? zf : sub == 2 ? (cf || zf) : pf;
+            if (t) *ST(c, 0) = *ST(c, i);
+            return;
+        }
+        if (sub == 5 && i == 1) { fcmp(c, *ST(c, 0), *ST(c, 1)); fpop(c); fpop(c); return; }
+        break;
+    case 0xd9:
+        if (mem) {
+            switch (sub) {
+            case 0: fpush(c, fload_f32(o.addr)); return;
+            case 2: case 3: { float f = (float)*ST(c, 0); memcpy((void *)(uintptr_t)o.addr, &f, 4); if (sub == 3) fpop(c); return; }
+            case 4: c->fcw = (uint16_t)rd(o.addr, 2); c->fsw = (uint16_t)rd(o.addr + 4, 2); c->fp_top = (c->fsw >> 11) & 7; return; /* fldenv */
+            case 5: c->fcw = (uint16_t)rd(o.addr, 2); return;                    /* fldcw */
+            case 6: { wr(o.addr, 4, c->fcw); wr(o.addr + 4, 4, sw_top(c)); wr(o.addr + 8, 4, 0xffff); return; } /* fnstenv */
+            case 7: wr(o.addr, 2, c->fcw); return;                               /* fnstcw */
+            }
+            break;
+        }
+        switch (sub) {
+        case 0: fpush(c, *ST(c, i)); return;                                    /* fld st(i) */
+        case 1: { double t = *ST(c, 0); *ST(c, 0) = *ST(c, i); *ST(c, i) = t; return; } /* fxch */
+        case 2: return;                                                         /* fnop */
+        case 4:
+            switch (i) {
+            case 0: *ST(c, 0) = -*ST(c, 0); return;
+            case 1: *ST(c, 0) = fabs(*ST(c, 0)); return;
+            case 4: fcmp(c, *ST(c, 0), 0.0); return;
+            case 5: { double v = *ST(c, 0); c->fsw &= ~0x4700;
+                if (isnan(v)) c->fsw |= 0x0100; else if (isinf(v)) c->fsw |= 0x0500; else if (v == 0) c->fsw |= 0x4000; else c->fsw |= 0x0400;
+                if (signbit(v)) c->fsw |= 0x0200;
+                return; }
+            }
+            break;
+        case 5:
+            switch (i) {
+            case 0: fpush(c, 1.0); return;
+            case 1: fpush(c, 3.321928094887362347870319429489390175864); return;
+            case 2: fpush(c, 1.442695040888963407359924681001892137); return;
+            case 3: fpush(c, 3.141592653589793238462643383279502884); return;
+            case 4: fpush(c, 0.301029995663981195213738894724493027); return;
+            case 5: fpush(c, 0.693147180559945309417232121458176568); return;
+            case 6: fpush(c, 0.0); return;
+            }
+            break;
+        case 6:
+            switch (i) {
+            case 0: *ST(c, 0) = exp2(*ST(c, 0)) - 1.0; return;                  /* f2xm1 */
+            case 1: { double r = *ST(c, 1) * log2(*ST(c, 0)); fpop(c); *ST(c, 0) = r; return; } /* fyl2x */
+            case 2: *ST(c, 0) = tan(*ST(c, 0)); fpush(c, 1.0); c->fsw &= ~0x0400; return; /* fptan */
+            case 3: { double r = atan2(*ST(c, 1), *ST(c, 0)); fpop(c); *ST(c, 0) = r; return; } /* fpatan */
+            case 4: { int e; double m = frexp(*ST(c, 0), &e); *ST(c, 0) = (double)(e - 1); fpush(c, m * 2.0); return; } /* fxtract */
+            case 5: break;
+            case 6: c->fp_top = (c->fp_top - 1) & 7; return;                    /* fdecstp */
+            case 7: c->fp_top = (c->fp_top + 1) & 7; return;                    /* fincstp */
+            }
+            if (i == 5) { /* fprem1 */
+                double a = *ST(c, 0), d = *ST(c, 1); double q = nearbyint(a / d); *ST(c, 0) = a - q * d;
+                c->fsw &= ~0x4700; return; }
+            break;
+        case 7:
+            switch (i) {
+            case 0: { double a = *ST(c, 0), d = *ST(c, 1); double q = trunc(a / d); *ST(c, 0) = fmod(a, d);   /* fprem */
+                uint32_t qi = (uint32_t)fabs(q); c->fsw &= ~0x4700;
+                if (qi & 4) c->fsw |= 0x0100;
+                if (qi & 2) c->fsw |= 0x4000;
+                if (qi & 1) c->fsw |= 0x0200;
+                return; }
+            case 1: { double r = *ST(c, 1) * log2(*ST(c, 0) + 1.0); fpop(c); *ST(c, 0) = r; return; } /* fyl2xp1 */
+            case 2: *ST(c, 0) = sqrt(*ST(c, 0)); return;
+            case 3: { double v = *ST(c, 0); *ST(c, 0) = sin(v); fpush(c, cos(v)); c->fsw &= ~0x0400; return; } /* fsincos */
+            case 4: *ST(c, 0) = frnd(c, *ST(c, 0)); return;
+            case 5: *ST(c, 0) = ldexp(*ST(c, 0), (int)trunc(*ST(c, 1))); return; /* fscale */
+            case 6: *ST(c, 0) = sin(*ST(c, 0)); c->fsw &= ~0x0400; return;
+            case 7: *ST(c, 0) = cos(*ST(c, 0)); c->fsw &= ~0x0400; return;
+            }
+            break;
+        }
+        break;
+    case 0xdb:
+        if (mem) {
+            switch (sub) {
+            case 0: fpush(c, fload_int(o.addr, 4)); return;
+            case 1: fstore_int(c, o.addr, 4, *ST(c, 0), 1); fpop(c); return;
+            case 2: case 3: fstore_int(c, o.addr, 4, *ST(c, 0), 0); if (sub == 3) fpop(c); return;
+            case 5: fpush(c, ext2dbl(o.addr)); return;
+            case 7: dbl2ext(o.addr, *ST(c, 0)); fpop(c); return;
+            }
+            break;
+        }
+        if (sub <= 3) {
+            int cf = !!(c->eflags & F_CF), zf = !!(c->eflags & F_ZF), pf = !!(c->eflags & F_PF);
+            int t = sub == 0 ? !cf : sub == 1 ? !zf : sub == 2 ? !(cf || zf) : !pf;
+            if (t) *ST(c, 0) = *ST(c, i);
+            return;
+        }
+        if (sub == 4 && i == 2) { c->fsw &= 0x7f00; return; }                     /* fnclex */
+        if (sub == 4 && i == 3) { c->fcw = 0x37f; c->fsw = 0; c->fp_top = 0; return; } /* fninit */
+        if (sub == 5 || sub == 6) { fcomi(c, *ST(c, 0), *ST(c, i)); return; }
+        break;
+    case 0xdd:
+        if (mem) {
+            switch (sub) {
+            case 0: fpush(c, fload_f64(o.addr)); return;
+            case 1: fstore_int(c, o.addr, 8, *ST(c, 0), 1); fpop(c); return;
+            case 2: case 3: { double d = *ST(c, 0); memcpy((void *)(uintptr_t)o.addr, &d, 8); if (sub == 3) fpop(c); return; }
+            case 7: wr(o.addr, 2, sw_top(c)); return;
+            }
+            break;
+        }
+        switch (sub) {
+        case 0: return;                                                         /* ffree */
+        case 2: *ST(c, i) = *ST(c, 0); return;
+        case 3: *ST(c, i) = *ST(c, 0); fpop(c); return;
+        case 4: case 5: fcmp(c, *ST(c, 0), *ST(c, i)); if (sub == 5) fpop(c); return;
+        }
+        break;
+    case 0xdf:
+        if (mem) {
+            switch (sub) {
+            case 0: fpush(c, fload_int(o.addr, 2)); return;
+            case 1: fstore_int(c, o.addr, 2, *ST(c, 0), 1); fpop(c); return;
+            case 2: case 3: fstore_int(c, o.addr, 2, *ST(c, 0), 0); if (sub == 3) fpop(c); return;
+            case 5: fpush(c, fload_int(o.addr, 8)); return;
+            case 7: fstore_int(c, o.addr, 8, *ST(c, 0), 0); fpop(c); return;
+            }
+            break;
+        }
+        if (sub == 4 && i == 0) { sg(c, EAX, 2, sw_top(c)); return; }             /* fnstsw ax */
+        if (sub == 5 || sub == 6) { fcomi(c, *ST(c, 0), *ST(c, i)); fpop(c); return; }
+        break;
+    }
+    x86_stop(c, "unimplemented x87 %02x /%d %s at %08x", opc, sub, mem ? "mem" : "reg", start);
+}
+
 int x86_step(x86_cpu *c) {
     if (c->stopped) return 1;
     if (c->eip >= HLE_BASE) {
@@ -278,6 +497,8 @@ int x86_step(x86_cpu *c) {
     case 0x91 ... 0x97: { uint32_t t = c->r[EAX]; c->r[EAX] = c->r[opc & 7]; c->r[opc & 7] = t; break; }
     case 0x98: if (sz == 4) c->r[EAX] = (uint32_t)(int32_t)(int16_t)c->r[EAX]; else sg(c, EAX, 2, (uint32_t)(int32_t)(int8_t)c->r[EAX]); break;
     case 0x99: if (sz == 4) c->r[EDX] = (int32_t)c->r[EAX] < 0 ? 0xffffffffu : 0; else sg(c, EDX, 2, (c->r[EAX] & 0x8000) ? 0xffff : 0); break;
+    case 0x9e: { uint32_t ah = (c->r[EAX] >> 8) & 0xd5; c->eflags = (c->eflags & ~0xd5u) | ah | 2; break; } /* sahf */
+    case 0x9f: sg(c, 4, 1, (c->eflags & 0xd5) | 2); break; /* lahf */
     case 0x9c: x86_push32(c, c->eflags | 2); break;
     case 0x9d: c->eflags = x86_pop32(c) & 0x8d5; break;
     case 0xa0: case 0xa1: { int s = opc == 0xa0 ? 1 : sz; uint32_t a = f32(c) + (c->seg_fs ? c->fs_base : 0); sg(c, EAX, s, rd(a, s)); break; }
@@ -295,6 +516,8 @@ int x86_step(x86_cpu *c) {
     case 0xc3: c->eip = x86_pop32(c); break;
     case 0xc6: case 0xc7: { int s = opc == 0xc6 ? 1 : sz; modrm(c, &o, &rf);
         uint32_t imm = s == 1 ? f8(c) : s == 2 ? f16(c) : f32(c); st(c, &o, s, imm); break; }
+    case 0xd8 ... 0xdf: fpu(c, opc, start); break;
+    case 0x9b: break; /* fwait */
     case 0xc9: c->r[ESP] = c->r[EBP]; c->r[EBP] = x86_pop32(c); break;
     case 0xcc: x86_stop(c, "int3 at %08x", start); break;
     case 0xe8: { uint32_t d = f32(c); x86_push32(c, c->eip); c->eip += d; break; }

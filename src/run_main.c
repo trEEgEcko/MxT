@@ -39,6 +39,7 @@ int main(int argc, char **argv) {
 
     x86_cpu c; memset(&c, 0, sizeof c);
     c.fs_base = 0x001F0000u;
+    c.fcw = 0x37f;
     x86_hle = mxt_hle_call;
     c.eip = in.entry_va;
     c.r[ESP] = STACK_BASE + STACK_SIZE - 16;
