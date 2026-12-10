@@ -113,6 +113,13 @@ static uint32_t shiftop(x86_cpu *c, int op, uint32_t v, uint32_t cnt, int sz) {
     switch (op) {
     case 0: { uint32_t k = cnt % bits; res = k ? ((v << k) | (v >> (bits - k))) & m : v; setf(c, F_CF, res & 1); return res; }
     case 1: { uint32_t k = cnt % bits; res = k ? ((v >> k) | (v << (bits - k))) & m : v; setf(c, F_CF, res >> (bits - 1)); return res; }
+    case 2: case 3: {                                   /* rcl / rcr through carry */
+        uint32_t k = cnt % (bits + 1), cf = !!(c->eflags & F_CF); res = v;
+        for (uint32_t i = 0; i < k; i++) {
+            if (op == 2) { uint32_t nc = (res >> (bits - 1)) & 1; res = ((res << 1) | cf) & m; cf = nc; }
+            else { uint32_t nc = res & 1; res = ((res >> 1) | (cf << (bits - 1))) & m; cf = nc; }
+        }
+        setf(c, F_CF, cf); return res; }
     case 4: case 6:
         res = (cnt >= bits ? 0 : (v << cnt)) & m;
         setf(c, F_CF, cnt <= bits ? (v >> (bits - cnt)) & 1 : 0);
@@ -518,6 +525,18 @@ int x86_step(x86_cpu *c) {
         uint32_t imm = s == 1 ? f8(c) : s == 2 ? f16(c) : f32(c); st(c, &o, s, imm); break; }
     case 0xd8 ... 0xdf: fpu(c, opc, start); break;
     case 0x9b: break; /* fwait */
+    case 0x60: { uint32_t t = c->r[ESP]; x86_push32(c, c->r[EAX]); x86_push32(c, c->r[ECX]); x86_push32(c, c->r[EDX]); x86_push32(c, c->r[EBX]);
+        x86_push32(c, t); x86_push32(c, c->r[EBP]); x86_push32(c, c->r[ESI]); x86_push32(c, c->r[EDI]); break; }       /* pusha */
+    case 0x61: { c->r[EDI] = x86_pop32(c); c->r[ESI] = x86_pop32(c); c->r[EBP] = x86_pop32(c); (void)x86_pop32(c);
+        c->r[EBX] = x86_pop32(c); c->r[EDX] = x86_pop32(c); c->r[ECX] = x86_pop32(c); c->r[EAX] = x86_pop32(c); break; } /* popa */
+    case 0xc8: { uint32_t size = f16(c); uint32_t level = f8(c) & 31;                                              /* enter */
+        x86_push32(c, c->r[EBP]); uint32_t fp = c->r[ESP];
+        if (level > 0) { for (uint32_t i = 1; i < level; i++) { c->r[EBP] -= 4; x86_push32(c, rd(c->r[EBP], 4)); } x86_push32(c, fp); }
+        c->r[EBP] = fp; c->r[ESP] -= size; break; }
+    case 0xe0: case 0xe1: case 0xe2: { int8_t d = (int8_t)f8(c); c->r[ECX]--; int zf = !!(c->eflags & F_ZF);
+        int take = c->r[ECX] != 0 && (opc == 0xe2 || (opc == 0xe1 && zf) || (opc == 0xe0 && !zf)); if (take) c->eip += d; break; }
+    case 0xe3: { int8_t d = (int8_t)f8(c); if (c->r[ECX] == 0) c->eip += d; break; }
+    case 0xd7: sg(c, EAX, 1, rd(c->r[EBX] + (c->r[EAX] & 0xff), 1)); break;                                        /* xlat */
     case 0xc9: c->r[ESP] = c->r[EBP]; c->r[EBP] = x86_pop32(c); break;
     case 0xcc: x86_stop(c, "int3 at %08x", start); break;
     case 0xe8: { uint32_t d = f32(c); x86_push32(c, c->eip); c->eip += d; break; }
@@ -550,6 +569,35 @@ int x86_step(x86_cpu *c) {
             sg(c, rf, sz, (uint32_t)p); int ov = sz == 4 ? p != (int32_t)p : p != (int16_t)p; setf(c, F_CF, ov); setf(c, F_OF, ov); }
         else if (o2 == 0xb6 || o2 == 0xb7) { modrm(c, &o, &rf); sg(c, rf, sz, ld(c, &o, o2 == 0xb6 ? 1 : 2)); }
         else if (o2 == 0xbe || o2 == 0xbf) { int s = o2 == 0xbe ? 1 : 2; modrm(c, &o, &rf); sg(c, rf, sz, sext(ld(c, &o, s), s)); }
+        else if (o2 >= 0xc8 && o2 <= 0xcf) { uint32_t v = c->r[o2 & 7]; c->r[o2 & 7] = __builtin_bswap32(v); }          /* bswap */
+        else if (o2 == 0xa3 || o2 == 0xab || o2 == 0xb3 || o2 == 0xbb || o2 == 0xba) {                               /* bt / bts / btr / btc */
+            int kind, regf2; uint32_t bit;
+            modrm(c, &o, &regf2);
+            if (o2 == 0xba) { kind = regf2 & 3; bit = f8(c); }
+            else { kind = o2 == 0xa3 ? 0 : o2 == 0xab ? 1 : o2 == 0xb3 ? 2 : 3; bit = rg(c, regf2, sz);
+                   if (!o.isreg) o.addr += (uint32_t)((int32_t)bit >> 5) * 4; }
+            if (o2 == 0xba && (regf2 < 4)) { x86_stop(c, "bad 0f ba /%d at %08x", regf2, start); return 1; }
+            uint32_t bits = sz * 8; bit &= bits - 1;
+            uint32_t v = ld(c, &o, sz); setf(c, F_CF, (v >> bit) & 1);
+            if (kind == 1) st(c, &o, sz, v | (1u << bit)); else if (kind == 2) st(c, &o, sz, v & ~(1u << bit)); else if (kind == 3) st(c, &o, sz, v ^ (1u << bit)); }
+        else if (o2 == 0xbc || o2 == 0xbd) { modrm(c, &o, &rf); uint32_t v = ld(c, &o, sz) & szmask(sz);
+            if (!v) setf(c, F_ZF, 1); else { setf(c, F_ZF, 0); sg(c, rf, sz, o2 == 0xbc ? (uint32_t)__builtin_ctz(v) : (uint32_t)(31 - __builtin_clz(v))); } }
+        else if (o2 == 0xa4 || o2 == 0xa5 || o2 == 0xac || o2 == 0xad) {                                             /* shld / shrd */
+            modrm(c, &o, &rf); uint32_t cnt = (o2 == 0xa4 || o2 == 0xac) ? f8(c) : (c->r[ECX] & 0xff); cnt &= 31;
+            if (sz != 4) { x86_stop(c, "16-bit shld/shrd at %08x", start); return 1; }
+            if (cnt) { uint32_t d = ld(c, &o, 4), sr = c->r[rf], r;
+                if (o2 == 0xa4 || o2 == 0xa5) { r = (d << cnt) | (sr >> (32 - cnt)); setf(c, F_CF, (d >> (32 - cnt)) & 1); }
+                else { r = (d >> cnt) | (sr << (32 - cnt)); setf(c, F_CF, (d >> (cnt - 1)) & 1); }
+                st(c, &o, 4, r); szp(c, r, 4); } }
+        else if (o2 == 0xc0 || o2 == 0xc1) { int s2 = o2 == 0xc0 ? 1 : sz; modrm(c, &o, &rf);                           /* xadd */
+            uint32_t d = ld(c, &o, s2), sr = rg(c, rf, s2); uint32_t r = alu(c, 0, d, sr, s2); sg(c, rf, s2, d); st(c, &o, s2, r); }
+        else if (o2 == 0xb0 || o2 == 0xb1) { int s2 = o2 == 0xb0 ? 1 : sz; modrm(c, &o, &rf);                           /* cmpxchg */
+            uint32_t d = ld(c, &o, s2); alu(c, 7, rg(c, EAX, s2), d, s2);
+            if (c->eflags & F_ZF) st(c, &o, s2, rg(c, rf, s2)); else sg(c, EAX, s2, d); }
+        else if (o2 == 0x31) { uint64_t t = c->icount * 5; c->r[EAX] = (uint32_t)t; c->r[EDX] = (uint32_t)(t >> 32); }  /* rdtsc */
+        else if (o2 == 0xa2) {                                                                                       /* cpuid: a plain Pentium, no MMX */
+            if (c->r[EAX] == 0) { c->r[EAX] = 1; c->r[EBX] = 0x756e6547; c->r[EDX] = 0x49656e69; c->r[ECX] = 0x6c65746e; }
+            else { c->r[EAX] = 0x0521; c->r[EBX] = 0; c->r[ECX] = 0; c->r[EDX] = 0x1; } }
         else if (o2 == 0x1f) { modrm(c, &o, &rf); }
         else if (o2 == 0xa0 || o2 == 0xa8) x86_push32(c, 0x3b);       /* push fs / gs */
         else if (o2 == 0xa1 || o2 == 0xa9) (void)x86_pop32(c);        /* pop fs / gs */
