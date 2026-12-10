@@ -10,6 +10,7 @@ typedef struct {
     uint32_t entry_va;     /* entry point as a virtual address */
     uint32_t image_size;   /* bytes mapped, from base */
     uint32_t import_dir_va;/* VA of import directory (0 if none) */
+    uint32_t rsrc_va;      /* VA of resource directory (0 if none) */
     int      nsections;
 } mxt_pe_info;
 

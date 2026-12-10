@@ -22,6 +22,9 @@ int main(int argc, char **argv) {
     mxt_pe_info in;
     int rc = mxt_pe_load(argv[1], &in);
     if (rc) { fprintf(stderr, "load failed: %s\n", mxt_pe_strerror(rc)); return 1; }
+    { char dir[512]; snprintf(dir, sizeof dir, "%s", argv[1]);
+      char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
+      mxt_set_game_dir(dir); }
     if (mxt_hle_init(&in)) { fprintf(stderr, "hle init failed\n"); return 1; }
     void *s = mmap((void *)(uintptr_t)STACK_BASE, STACK_SIZE, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);

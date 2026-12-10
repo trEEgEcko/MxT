@@ -54,6 +54,7 @@ int mxt_pe_load(const char *path, mxt_pe_info *info) {
     info->image_base = base;
     info->entry_va = base + rd32(opt + 16);
     info->import_dir_va = rd32(opt + 104) ? base + rd32(opt + 104) : 0;
+    info->rsrc_va = rd32(opt + 112) ? base + rd32(opt + 112) : 0;
     info->nsections = nsec;
 
     /* reserve the whole image, zero-filled (this also gives us .bss for free) */

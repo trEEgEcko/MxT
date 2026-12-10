@@ -7,4 +7,5 @@ int  mxt_hle_init(const mxt_pe_info *info);   /* patches the IAT with fake addre
 int  mxt_hle_call(x86_cpu *c, uint32_t index);
 const char *mxt_hle_name(uint32_t index);
 extern int mxt_hle_trace;
+void mxt_set_game_dir(const char *dir);   /* folder holding the user's game files */
 #endif
