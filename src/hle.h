@@ -18,6 +18,7 @@ typedef int (*mxt_cont_fn)(x86_cpu *c, uint32_t state, uint32_t result);
 /* Call a guest (game) function from inside an API handler. When it returns, k(c, state, eax) runs. */
 int mxt_call_guest(x86_cpu *c, uint32_t fn, int nargs, const uint32_t *args, mxt_cont_fn k, uint32_t state);
 extern uint32_t mxt_frames;
+extern uint8_t mxt_keys[256];   /* DirectInput keyboard state: 0x80 = key down (index = DIK scancode) */
 int mxt_dump_primary(const char *path);   /* write the current screen as a .bmp; 0 = ok */   /* number of frames the game has presented */
 void mxt_set_game_dir(const char *dir);   /* folder holding the user's game files */
 #endif

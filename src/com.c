@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 uint32_t mxt_frames;
+uint8_t mxt_keys[256];
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
 static void wr32(uint32_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
@@ -245,12 +246,18 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         RET(0);
     }
     if (kind == K_DI) {
-        if (IS("CreateDevice")) { wr32(arg(c, 2), mkobj(vt_didev, K_DIDEV, 0)); RET(0); }
+        if (IS("CreateDevice")) {
+            uint32_t g = rd32(arg(c, 1)); int type = g == 0x6F1D2B61u ? 1 : g == 0x6F1D2B60u ? 2 : 0;   /* keyboard / mouse / other */
+            fprintf(stderr, "[com] DirectInput CreateDevice guid=%08x (%s)\n", g, type == 1 ? "keyboard" : type == 2 ? "mouse" : "other");
+            wr32(arg(c, 2), mkobj(vt_didev, K_DIDEV, type)); RET(0); }
         if (IS("EnumDevices")) { fprintf(stderr, "[com] DirectInput EnumDevices: callback not run yet (no devices)\n"); RET(0); }
         RET(0);
     }
     if (kind == K_DIDEV) {
-        if (IS("GetDeviceState")) { memset((void *)(uintptr_t)arg(c, 2), 0, arg(c, 1)); RET(0); }
+        if (IS("GetDeviceState")) {
+            uint32_t n = arg(c, 1); memset((void *)(uintptr_t)arg(c, 2), 0, n);
+            if (id == 1 && n == 256) memcpy((void *)(uintptr_t)arg(c, 2), mxt_keys, 256);
+            RET(0); }
         if (IS("GetDeviceData")) { if (arg(c, 2)) wr32(arg(c, 2), 0); RET(0); }
         if (IS("GetCapabilities")) { uint32_t p = arg(c, 1); uint32_t sz = rd32(p); if (sz && sz <= 128) { memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz); wr32(p + 4, 1); } RET(0); }
         RET(0);

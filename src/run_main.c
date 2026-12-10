@@ -1,5 +1,8 @@
-/* mxt_run: load the game exe and run it in the interpreter until something is missing.
- * usage: mxt_run GAME.EXE [max_instructions] [-t]  (-t = print every API call) */
+/* mxt_run: load the game exe and run it in the interpreter.
+ * usage: mxt_run GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan_hex:hold]...
+ *   -t   print every API call        -f N  stop after N frames
+ *   -d   save the last frame (BMP)   -e N  also save a BMP every N frames into generated/f_NNNN.bmp
+ *   -k   hold a DirectInput key (scancode in hex, e.g. 1c = Enter) for `hold` frames starting at `frame` */
 #define _GNU_SOURCE
 #include "pe_loader.h"
 #include "x86.h"
@@ -13,13 +16,24 @@
 #define STACK_SIZE 0x00100000u
 
 static int itrace;
+typedef struct { uint32_t frame, scan, hold; } keyev_t;
+
 int main(int argc, char **argv) {
-    if (argc < 2) { fprintf(stderr, "usage: %s GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp]\n", argv[0]); return 2; }
-    uint64_t maxi = 50000000ull; uint32_t maxframes = 0; const char *dump = 0;
+    if (argc < 2) { fprintf(stderr, "usage: %s GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan:hold]\n", argv[0]); return 2; }
+    uint64_t maxi = 50000000ull; uint32_t maxframes = 0, every = 0; const char *dump = 0;
+    keyev_t keys[64]; int nkeys = 0;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "-f") && i + 1 < argc) maxframes = (uint32_t)strtoul(argv[++i], 0, 0);
         else if (!strcmp(argv[i], "-d") && i + 1 < argc) dump = argv[++i];
-        else if (!strcmp(argv[i], "-t")) mxt_hle_trace = 1; else if (!strcmp(argv[i], "-i")) itrace = 1; else maxi = strtoull(argv[i], 0, 0);
+        else if (!strcmp(argv[i], "-e") && i + 1 < argc) every = (uint32_t)strtoul(argv[++i], 0, 0);
+        else if (!strcmp(argv[i], "-k") && i + 1 < argc && nkeys < 64) {
+            unsigned f, s, h = 3;
+            if (sscanf(argv[++i], "%u:%x:%u", &f, &s, &h) >= 2 && s < 256) { keys[nkeys].frame = f; keys[nkeys].scan = s; keys[nkeys].hold = h; nkeys++; }
+            else fprintf(stderr, "bad -k spec: %s\n", argv[i]);
+        }
+        else if (!strcmp(argv[i], "-t")) mxt_hle_trace = 1;
+        else if (!strcmp(argv[i], "-i")) itrace = 1;
+        else maxi = strtoull(argv[i], 0, 0);
     }
     mxt_pe_info in;
     int rc = mxt_pe_load(argv[1], &in);
@@ -37,22 +51,29 @@ int main(int argc, char **argv) {
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (t == MAP_FAILED || (uintptr_t)t != 0x001F0000u) { fprintf(stderr, "teb map failed\n"); return 1; }
     uint32_t *teb = (uint32_t *)t;
-    teb[0] = 0xFFFFFFFFu;                      /* end of SEH chain */
-    teb[1] = STACK_BASE + STACK_SIZE;          /* stack base */
-    teb[2] = STACK_BASE;                       /* stack limit */
-    teb[6] = 0x001F0000u;                      /* self pointer (offset 0x18) */
+    teb[0] = 0xFFFFFFFFu; teb[1] = STACK_BASE + STACK_SIZE; teb[2] = STACK_BASE; teb[6] = 0x001F0000u;
 
     x86_cpu c; memset(&c, 0, sizeof c);
-    c.fs_base = 0x001F0000u;
-    c.fcw = 0x37f;
+    c.fs_base = 0x001F0000u; c.fcw = 0x37f;
     x86_hle = mxt_hle_call;
     c.eip = in.entry_va;
     c.r[ESP] = STACK_BASE + STACK_SIZE - 16;
     c.eflags = 2;
+    uint32_t last_frames = 0xFFFFFFFFu; int dumped = 0;
     while (!c.stopped && c.icount < maxi && !(maxframes && mxt_frames >= maxframes)) {
         if (itrace && c.eip < HLE_BASE) { const uint8_t *p = (const uint8_t *)(uintptr_t)c.eip;
             fprintf(stderr, "%08x: %02x %02x %02x %02x %02x %02x  eax=%08x esp=%08x\n", c.eip, p[0],p[1],p[2],p[3],p[4],p[5], c.r[EAX], c.r[ESP]); }
         x86_step(&c);
+        if (mxt_frames != last_frames) {          /* a new frame was presented: update scripted keys, maybe save a picture */
+            last_frames = mxt_frames;
+            memset(mxt_keys, 0, 256);
+            for (int k = 0; k < nkeys; k++)
+                if (mxt_frames >= keys[k].frame && mxt_frames < keys[k].frame + keys[k].hold) mxt_keys[keys[k].scan] = 0x80;
+            if (every && mxt_frames % every == 0 && dumped < 40) {
+                char p[128]; snprintf(p, sizeof p, "generated/f_%04u.bmp", mxt_frames);
+                if (mxt_dump_primary(p) == 0) { dumped++; fprintf(stderr, "[run] saved %s\n", p); }
+            }
+        }
     }
     printf("stopped after %llu instructions, %u frames presented\n", (unsigned long long)c.icount, mxt_frames);
     if (dump) printf("frame dump to %s: %s\n", dump, mxt_dump_primary(dump) == 0 ? "ok" : "failed (no primary surface yet?)");
