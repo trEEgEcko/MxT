@@ -1,0 +1,30 @@
+/* x86.h - small 32-bit x86 interpreter. Guest addresses == host addresses
+ * (the PE image is mapped at its preferred base, see pe_loader.c). */
+#ifndef MXT_X86_H
+#define MXT_X86_H
+#include <stdint.h>
+
+#define HLE_BASE 0xF0000000u  /* fake addresses that stand in for imported APIs */
+
+enum { EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI };
+enum { F_CF = 0x1, F_PF = 0x4, F_AF = 0x10, F_ZF = 0x40, F_SF = 0x80,
+       F_DF = 0x400, F_OF = 0x800 };
+
+typedef struct x86_cpu {
+    uint32_t r[8];
+    uint32_t eip, eflags, fs_base;
+    uint64_t icount;
+    int stopped;               /* nonzero = stop requested */
+    char stop_reason[160];
+    /* decode state for the instruction being run */
+    int osz, seg_fs, rep;
+} x86_cpu;
+
+typedef int (*x86_hle_fn)(x86_cpu *c, uint32_t index); /* return 0 = continue */
+extern x86_hle_fn x86_hle;
+
+void x86_stop(x86_cpu *c, const char *fmt, ...);
+int  x86_step(x86_cpu *c);                    /* 0 = ok, nonzero = stopped */
+uint32_t x86_pop32(x86_cpu *c);
+void x86_push32(x86_cpu *c, uint32_t v);
+#endif
