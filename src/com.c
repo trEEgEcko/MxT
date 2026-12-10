@@ -1,0 +1,310 @@
+/* com.c - fake DirectDraw / DirectInput / DirectSound COM objects.
+ * Each object lives in guest memory: [vtable][refcount][kind][id].
+ * Vtable slots point at fake addresses that land in mxt_com_call(). */
+#include "hle.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+uint32_t mxt_frames;
+
+static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
+static void wr32(uint32_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
+static uint32_t arg(x86_cpu *c, int i) { return rd32(c->r[ESP] + 4 + 4 * i); }
+static void ret(x86_cpu *c, int nargs, uint32_t v) { c->eip = rd32(c->r[ESP]); c->r[ESP] += 4 + 4 * nargs; c->r[EAX] = v; }
+
+enum { K_DD, K_SURF, K_PAL, K_DI, K_DIDEV, K_DS, K_DSBUF, K_CLIP };
+typedef struct { const char *n; int a; } msig;
+#define N(a) (int)(sizeof(a) / sizeof(a[0]))
+
+static const msig DD1[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"Compact",0},{"CreateClipper",3},{"CreatePalette",4},{"CreateSurface",3},
+ {"DuplicateSurface",2},{"EnumDisplayModes",4},{"EnumSurfaces",4},{"FlipToGDISurface",0},{"GetCaps",2},{"GetDisplayMode",1},{"GetFourCCCodes",2},
+ {"GetGDISurface",1},{"GetMonitorFrequency",1},{"GetScanLine",1},{"GetVerticalBlankStatus",1},{"Initialize",1},{"RestoreDisplayMode",0},
+ {"SetCooperativeLevel",2},{"SetDisplayMode",3},{"WaitForVerticalBlank",2}};
+static const msig DD2[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"Compact",0},{"CreateClipper",3},{"CreatePalette",4},{"CreateSurface",3},
+ {"DuplicateSurface",2},{"EnumDisplayModes",4},{"EnumSurfaces",4},{"FlipToGDISurface",0},{"GetCaps",2},{"GetDisplayMode",1},{"GetFourCCCodes",2},
+ {"GetGDISurface",1},{"GetMonitorFrequency",1},{"GetScanLine",1},{"GetVerticalBlankStatus",1},{"Initialize",1},{"RestoreDisplayMode",0},
+ {"SetCooperativeLevel",2},{"SetDisplayMode",5},{"WaitForVerticalBlank",2},{"GetAvailableVidMem",3}};
+static const msig SURF[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"AddAttachedSurface",1},{"AddOverlayDirtyRect",1},{"Blt",5},{"BltBatch",3},
+ {"BltFast",5},{"DeleteAttachedSurface",2},{"EnumAttachedSurfaces",2},{"EnumOverlayZOrders",3},{"Flip",2},{"GetAttachedSurface",2},{"GetBltStatus",1},
+ {"GetCaps",1},{"GetClipper",1},{"GetColorKey",2},{"GetDC",1},{"GetFlipStatus",1},{"GetOverlayPosition",2},{"GetPalette",1},{"GetPixelFormat",1},
+ {"GetSurfaceDesc",1},{"Initialize",2},{"IsLost",0},{"Lock",4},{"ReleaseDC",1},{"Restore",0},{"SetClipper",1},{"SetColorKey",2},{"SetOverlayPosition",2},
+ {"SetPalette",1},{"Unlock",1},{"UpdateOverlay",5},{"UpdateOverlayDisplay",1},{"UpdateOverlayZOrder",2},{"GetDDInterface",1},{"PageLock",1},
+ {"PageUnlock",1},{"SetSurfaceDesc",2}};
+static const msig PAL[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"GetCaps",1},{"GetEntries",4},{"Initialize",3},{"SetEntries",4}};
+static const msig CLIP[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"GetClipList",3},{"GetHWnd",1},{"Initialize",2},{"IsClipListChanged",1},{"SetClipList",2},{"SetHWnd",2}};
+static const msig DI[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"CreateDevice",3},{"EnumDevices",4},{"GetDeviceStatus",1},{"RunControlPanel",2},{"Initialize",2}};
+static const msig DIDEV[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"GetCapabilities",1},{"EnumObjects",3},{"GetProperty",2},{"SetProperty",2},{"Acquire",0},
+ {"Unacquire",0},{"GetDeviceState",2},{"GetDeviceData",4},{"SetDataFormat",1},{"SetEventNotification",1},{"SetCooperativeLevel",2},{"GetObjectInfo",3},
+ {"GetDeviceInfo",1},{"RunControlPanel",2},{"Initialize",3}};
+static const msig DS[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"CreateSoundBuffer",3},{"GetCaps",1},{"DuplicateSoundBuffer",2},{"SetCooperativeLevel",2},
+ {"Compact",0},{"GetSpeakerConfig",1},{"SetSpeakerConfig",1},{"Initialize",1}};
+static const msig DSB[] = {{"QueryInterface",2},{"AddRef",0},{"Release",0},{"GetCaps",1},{"GetCurrentPosition",2},{"GetFormat",3},{"GetVolume",1},{"GetPan",1},
+ {"GetFrequency",1},{"GetStatus",1},{"Initialize",2},{"Lock",7},{"Play",3},{"SetCurrentPosition",1},{"SetFormat",1},{"SetVolume",1},{"SetPan",1},
+ {"SetFrequency",1},{"Stop",0},{"Unlock",4},{"Restore",0}};
+
+static uint32_t vt_dd1, vt_dd2, vt_surf, vt_pal, vt_clip, vt_di, vt_didev, vt_ds, vt_dsb;
+
+static uint32_t mkvtbl(const char *iface, const msig *m, int n) {
+    uint32_t v = mxt_galloc(4 * n);
+    for (int i = 0; i < n; i++) {
+        char nm[96]; snprintf(nm, sizeof nm, "%s::%s", iface, m[i].n);
+        wr32(v + 4 * i, HLE_BASE + 4 * mxt_hle_register("COM", nm, m[i].a + 1));
+    }
+    return v;
+}
+static void com_init(void) {
+    if (vt_dd1) return;
+    vt_dd1 = mkvtbl("IDirectDraw", DD1, N(DD1));
+    vt_dd2 = mkvtbl("IDirectDraw", DD2, N(DD2));
+    vt_surf = mkvtbl("IDirectDrawSurface", SURF, N(SURF));
+    vt_pal = mkvtbl("IDirectDrawPalette", PAL, N(PAL));
+    vt_clip = mkvtbl("IDirectDrawClipper", CLIP, N(CLIP));
+    vt_di = mkvtbl("IDirectInput", DI, N(DI));
+    vt_didev = mkvtbl("IDirectInputDevice", DIDEV, N(DIDEV));
+    vt_ds = mkvtbl("IDirectSound", DS, N(DS));
+    vt_dsb = mkvtbl("IDirectSoundBuffer", DSB, N(DSB));
+}
+static uint32_t mkobj(uint32_t vt, int kind, int id) {
+    uint32_t o = mxt_galloc(16);
+    wr32(o, vt); wr32(o + 4, 1); wr32(o + 8, kind); wr32(o + 12, id);
+    return o;
+}
+uint32_t mxt_com_new_dd(void) { com_init(); return mkobj(vt_dd1, K_DD, 0); }
+uint32_t mxt_com_new_di(void) { com_init(); return mkobj(vt_di, K_DI, 0); }
+uint32_t mxt_com_new_ds(void) { com_init(); return mkobj(vt_ds, K_DS, 0); }
+
+/* ---- state ---- */
+typedef struct { uint32_t w, h, pitch, bpp, buf, caps, obj; int back, pal; uint32_t key; int used, primary; } surf_t;
+static surf_t surfs[128]; static int nsurf = 1;           /* id 0 unused */
+typedef struct { uint8_t e[256][4]; } pal_t;
+static pal_t pals[16]; static int npal = 1;
+static uint32_t disp_w = 640, disp_h = 480, disp_bpp = 8;
+static int primary_id;
+typedef struct { uint32_t buf, bytes; } dsb_t;
+static dsb_t dsbs[64]; static int ndsb = 1;
+
+static int new_surf(uint32_t w, uint32_t h, uint32_t bpp, uint32_t caps) {
+    if (nsurf >= 128) return 0;
+    surf_t *s = &surfs[nsurf];
+    s->w = w; s->h = h; s->bpp = bpp; s->caps = caps; s->back = 0; s->pal = 0; s->key = 0xFFFFFFFFu;
+    s->pitch = (w * (bpp / 8) + 3) & ~3u;
+    s->buf = mxt_galloc(s->pitch * h);
+    s->obj = mkobj(vt_surf, K_SURF, nsurf);
+    s->used = 1; s->primary = !!(caps & 0x200);
+    return nsurf++;
+}
+static void fill_pixfmt(uint32_t p, uint32_t bpp) {
+    memset((void *)(uintptr_t)p, 0, 32); wr32(p, 32);
+    if (bpp == 8) { wr32(p + 4, 0x60); wr32(p + 12, 8); }
+    else if (bpp == 16) { wr32(p + 4, 0x40); wr32(p + 12, 16); wr32(p + 16, 0xF800); wr32(p + 20, 0x7E0); wr32(p + 24, 0x1F); }
+    else { wr32(p + 4, 0x40); wr32(p + 12, bpp); wr32(p + 16, 0xFF0000); wr32(p + 20, 0xFF00); wr32(p + 24, 0xFF); }
+}
+static void fill_desc(uint32_t d, surf_t *s) {
+    uint32_t sz = rd32(d); if (!sz) sz = 108;
+    memset((void *)(uintptr_t)d, 0, sz > 108 ? 108 : sz); wr32(d, sz);
+    wr32(d + 4, 0x1 | 0x2 | 0x4 | 0x8 | 0x800 | 0x1000);
+    wr32(d + 8, s->h); wr32(d + 12, s->w); wr32(d + 16, s->pitch); wr32(d + 36, s->buf);
+    fill_pixfmt(d + 72, s->bpp); wr32(d + 104, s->caps);
+}
+static int rect_get(uint32_t r, surf_t *s, int32_t *x0, int32_t *y0, int32_t *x1, int32_t *y1) {
+    if (r) { *x0 = (int32_t)rd32(r); *y0 = (int32_t)rd32(r + 4); *x1 = (int32_t)rd32(r + 8); *y1 = (int32_t)rd32(r + 12); }
+    else { *x0 = 0; *y0 = 0; *x1 = (int32_t)s->w; *y1 = (int32_t)s->h; }
+    if (*x0 < 0) *x0 = 0; if (*y0 < 0) *y0 = 0;
+    if (*x1 > (int32_t)s->w) *x1 = (int32_t)s->w; if (*y1 > (int32_t)s->h) *y1 = (int32_t)s->h;
+    return *x1 > *x0 && *y1 > *y0;
+}
+static uint32_t getpx(surf_t *s, int x, int y) { uint32_t bp = s->bpp / 8; uint32_t v = 0; memcpy(&v, (void *)(uintptr_t)(s->buf + y * s->pitch + x * bp), bp); return v; }
+static void putpx(surf_t *s, int x, int y, uint32_t v) { uint32_t bp = s->bpp / 8; memcpy((void *)(uintptr_t)(s->buf + y * s->pitch + x * bp), &v, bp); }
+static void blit(surf_t *d, int32_t dx0, int32_t dy0, int32_t dx1, int32_t dy1, surf_t *s, int32_t sx0, int32_t sy0, int32_t sx1, int32_t sy1, int key) {
+    int dw = dx1 - dx0, dh = dy1 - dy0, sw = sx1 - sx0, sh = sy1 - sy0;
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 || d->bpp != s->bpp) return;
+    for (int y = 0; y < dh; y++) for (int x = 0; x < dw; x++) {
+        uint32_t v = getpx(s, sx0 + x * sw / dw, sy0 + y * sh / dh);
+        if (key && v == (s->key & ((s->bpp == 8) ? 0xff : 0xffffffffu))) continue;
+        putpx(d, dx0 + x, dy0 + y, v);
+    }
+}
+
+/* ---- EnumDisplayModes: report a handful of ordinary modes to the game's callback ---- */
+static const uint32_t modes[][3] = {{640,480,8},{640,480,16},{640,480,32},{800,600,8},{800,600,16},{800,600,32},{1024,768,8},{1024,768,16}};
+static uint32_t enum_desc;
+static int enum_next(x86_cpu *c, uint32_t state, uint32_t result) {
+    uint32_t th = arg(c, 0), cb = arg(c, 4), ctx = arg(c, 3); (void)th;
+    if (state > 0 && result == 0) { ret(c, 5, 0); return 0; }        /* callback asked to stop */
+    if (state >= sizeof modes / sizeof modes[0]) { ret(c, 5, 0); return 0; }
+    if (!enum_desc) enum_desc = mxt_galloc(128);
+    surf_t t = {0}; t.w = modes[state][0]; t.h = modes[state][1]; t.bpp = modes[state][2]; t.pitch = t.w * t.bpp / 8;
+    memset((void *)(uintptr_t)enum_desc, 0, 128); wr32(enum_desc, 108);
+    fill_desc(enum_desc, &t);
+    wr32(enum_desc + 4, 0x2 | 0x4 | 0x8 | 0x1000 | 0x40000); wr32(enum_desc + 24, 60);
+    uint32_t args[2] = { enum_desc, ctx };
+    return mxt_call_guest(c, cb, 2, args, enum_next, state + 1);
+}
+
+static const char *after(const char *n) { const char *p = strstr(n, "::"); return p ? p + 2 : n; }
+
+int mxt_com_call(x86_cpu *c, const char *name, int na) {
+    const char *m = after(name);
+    uint32_t th = arg(c, 0);
+    int kind = (int)rd32(th + 8), id = (int)rd32(th + 12);
+#define IS(x) (strcmp(m, x) == 0)
+#define RET(v) do { ret(c, na, (v)); return 0; } while (0)
+    if (IS("AddRef")) { wr32(th + 4, rd32(th + 4) + 1); RET(rd32(th + 4)); }
+    if (IS("Release")) { uint32_t r = rd32(th + 4); if (r) r--; wr32(th + 4, r); RET(r); }
+    if (IS("QueryInterface")) {
+        uint32_t g = rd32(arg(c, 1)), out = arg(c, 2);
+        if (kind == K_DD && g == 0x6C14DB80u) { wr32(out, th); RET(0); }
+        if (kind == K_DD && g == 0xB3A6F3E0u) { wr32(out, mkobj(vt_dd2, K_DD, 0)); RET(0); }
+        if (kind == K_SURF && (g == 0x6C14DB81u || g == 0x57805885u || g == 0xDA044E00u)) { wr32(out, th); RET(0); }
+        if (g == 0x00000000u) { wr32(out, th); RET(0); }
+        fprintf(stderr, "[com] QueryInterface(%s) refused, iid %08x\n", name, g);
+        wr32(out, 0); RET(0x80004002u);
+    }
+    if (kind == K_DD) {
+        if (IS("SetDisplayMode")) { disp_w = arg(c, 1); disp_h = arg(c, 2); disp_bpp = arg(c, 3); fprintf(stderr, "[com] display mode %ux%ux%u\n", disp_w, disp_h, disp_bpp); RET(0); }
+        if (IS("GetDisplayMode")) { surf_t t = {0}; t.w = disp_w; t.h = disp_h; t.bpp = disp_bpp; t.pitch = disp_w * disp_bpp / 8; fill_desc(arg(c, 1), &t); RET(0); }
+        if (IS("CreateSurface")) {
+            uint32_t d = arg(c, 1), flags = rd32(d + 4), caps = (flags & 1) ? rd32(d + 104) : 0;
+            int s;
+            if (caps & 0x200) {
+                s = new_surf(disp_w, disp_h, disp_bpp, caps); primary_id = s;
+                if ((flags & 0x20) && rd32(d + 20) >= 1) { int b = new_surf(disp_w, disp_h, disp_bpp, 4 | 0x40); surfs[s].back = b; }
+            } else {
+                uint32_t w = (flags & 4) ? rd32(d + 12) : disp_w, h = (flags & 2) ? rd32(d + 8) : disp_h, bpp = disp_bpp;
+                if ((flags & 0x1000) && rd32(d + 84)) bpp = rd32(d + 84);
+                if (!w || !h) RET(0x80070057u);
+                s = new_surf(w, h, bpp, caps);
+            }
+            if (!s) RET(0x8876017Cu);
+            fprintf(stderr, "[com] CreateSurface -> #%d %ux%ux%u caps=%x\n", s, surfs[s].w, surfs[s].h, surfs[s].bpp, caps);
+            wr32(arg(c, 2), surfs[s].obj); RET(0);
+        }
+        if (IS("CreatePalette")) {
+            uint32_t flags = arg(c, 1), ent = arg(c, 2); if (npal >= 16) RET(0x8876017Cu);
+            if (ent) memcpy(pals[npal].e, (void *)(uintptr_t)ent, (flags & 0x04) ? 1024 : 4 * 16);
+            wr32(arg(c, 3), mkobj(vt_pal, K_PAL, npal)); npal++; RET(0);
+        }
+        if (IS("CreateClipper")) { wr32(arg(c, 2), mkobj(vt_clip, K_CLIP, 0)); RET(0); }
+        if (IS("GetCaps")) {
+            uint32_t p = arg(c, 1); if (p) { uint32_t sz = rd32(p); if (!sz || sz > 512) sz = 380; memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz);
+                wr32(p + 4, 0x40 | 0x400000 | 0x40000000); wr32(p + 60, 0x400000); wr32(p + 64, 0x3f0000); }
+            if (arg(c, 2)) { uint32_t q = arg(c, 2); uint32_t sz = rd32(q); if (!sz || sz > 512) sz = 380; memset((void *)(uintptr_t)q, 0, sz); wr32(q, sz); }
+            RET(0);
+        }
+        if (IS("GetVerticalBlankStatus")) { wr32(arg(c, 1), 1); RET(0); }
+        if (IS("GetAvailableVidMem")) { if (arg(c, 2)) wr32(arg(c, 2), 0x400000); if (arg(c, 3)) wr32(arg(c, 3), 0x3f0000); RET(0); }
+        if (IS("GetMonitorFrequency")) { wr32(arg(c, 1), 60); RET(0); }
+        if (IS("GetGDISurface")) { wr32(arg(c, 1), primary_id ? surfs[primary_id].obj : 0); RET(0); }
+        if (IS("EnumDisplayModes")) { if (!arg(c, 4)) RET(0); return enum_next(c, 0, 1); }
+        RET(0);
+    }
+    if (kind == K_SURF) {
+        surf_t *s = &surfs[id];
+        if (IS("Lock")) {
+            int32_t x0, y0, x1, y1; rect_get(arg(c, 1), s, &x0, &y0, &x1, &y1);
+            fill_desc(arg(c, 2), s);
+            wr32(arg(c, 2) + 36, s->buf + y0 * s->pitch + x0 * (s->bpp / 8)); RET(0);
+        }
+        if (IS("Unlock")) { if (s->primary) mxt_frames++; RET(0); }
+        if (IS("GetSurfaceDesc")) { fill_desc(arg(c, 1), s); RET(0); }
+        if (IS("GetPixelFormat")) { fill_pixfmt(arg(c, 1), s->bpp); RET(0); }
+        if (IS("GetCaps")) { wr32(arg(c, 1), s->caps); RET(0); }
+        if (IS("GetAttachedSurface")) { if (s->back) { wr32(arg(c, 2), surfs[s->back].obj); RET(0); } RET(0x8876021Au); }
+        if (IS("Flip")) {
+            if (s->back) { surf_t *b = &surfs[s->back]; memcpy((void *)(uintptr_t)s->buf, (void *)(uintptr_t)b->buf, s->pitch * s->h); }
+            mxt_frames++; RET(0);
+        }
+        if (IS("Blt")) {
+            surf_t *src = arg(c, 2) ? &surfs[rd32(arg(c, 2) + 12)] : 0; uint32_t flags = arg(c, 4), fx = arg(c, 5);
+            int32_t dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1;
+            if (!rect_get(arg(c, 1), s, &dx0, &dy0, &dx1, &dy1)) RET(0);
+            if ((flags & 0x400) && fx) { uint32_t col = rd32(fx + 80); for (int y = dy0; y < dy1; y++) for (int x = dx0; x < dx1; x++) putpx(s, x, y, col); RET(0); }
+            if (!src) RET(0);
+            if (!rect_get(arg(c, 3), src, &sx0, &sy0, &sx1, &sy1)) RET(0);
+            blit(s, dx0, dy0, dx1, dy1, src, sx0, sy0, sx1, sy1, (flags & (0x8000 | 0x2000)) != 0); RET(0);
+        }
+        if (IS("BltFast")) {
+            surf_t *src = arg(c, 3) ? &surfs[rd32(arg(c, 3) + 12)] : 0; int32_t sx0, sy0, sx1, sy1; if (!src) RET(0);
+            if (!rect_get(arg(c, 4), src, &sx0, &sy0, &sx1, &sy1)) RET(0);
+            int32_t x = (int32_t)arg(c, 1), y = (int32_t)arg(c, 2);
+            blit(s, x, y, x + (sx1 - sx0), y + (sy1 - sy0), src, sx0, sy0, sx1, sy1, (arg(c, 5) & 1) != 0); RET(0);
+        }
+        if (IS("SetColorKey")) { if (arg(c, 2)) s->key = rd32(arg(c, 2)); RET(0); }
+        if (IS("SetPalette")) { s->pal = arg(c, 1) ? (int)rd32(arg(c, 1) + 12) : 0; RET(0); }
+        if (IS("GetPalette")) { if (s->pal) { wr32(arg(c, 1), mkobj(vt_pal, K_PAL, s->pal)); RET(0); } RET(0x88760B8Au); }
+        if (IS("GetDC")) { wr32(arg(c, 1), 0x6002); RET(0); }
+        if (IS("GetDDInterface")) { wr32(arg(c, 1), mxt_com_new_dd()); RET(0); }
+        RET(0);   /* IsLost, Restore, ReleaseDC, ...: all fine */
+    }
+    if (kind == K_PAL) {
+        pal_t *p = &pals[id];
+        if (IS("SetEntries")) { uint32_t st = arg(c, 2), cnt = arg(c, 3); if (st + cnt <= 256) memcpy(&p->e[st], (void *)(uintptr_t)arg(c, 4), cnt * 4); RET(0); }
+        if (IS("GetEntries")) { uint32_t st = arg(c, 2), cnt = arg(c, 3); if (st + cnt <= 256) memcpy((void *)(uintptr_t)arg(c, 4), &p->e[st], cnt * 4); RET(0); }
+        if (IS("GetCaps")) { wr32(arg(c, 1), 0x4); RET(0); }
+        RET(0);
+    }
+    if (kind == K_DI) {
+        if (IS("CreateDevice")) { wr32(arg(c, 2), mkobj(vt_didev, K_DIDEV, 0)); RET(0); }
+        if (IS("EnumDevices")) { fprintf(stderr, "[com] DirectInput EnumDevices: callback not run yet (no devices)\n"); RET(0); }
+        RET(0);
+    }
+    if (kind == K_DIDEV) {
+        if (IS("GetDeviceState")) { memset((void *)(uintptr_t)arg(c, 2), 0, arg(c, 1)); RET(0); }
+        if (IS("GetDeviceData")) { if (arg(c, 2)) wr32(arg(c, 2), 0); RET(0); }
+        if (IS("GetCapabilities")) { uint32_t p = arg(c, 1); uint32_t sz = rd32(p); if (sz && sz <= 128) { memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz); wr32(p + 4, 1); } RET(0); }
+        RET(0);
+    }
+    if (kind == K_DS) {
+        if (IS("CreateSoundBuffer")) {
+            uint32_t d = arg(c, 1), bytes = rd32(d + 8); if (ndsb >= 64) RET(0x8878000Au);
+            dsbs[ndsb].bytes = bytes; dsbs[ndsb].buf = bytes ? mxt_galloc(bytes) : 0;
+            wr32(arg(c, 2), mkobj(vt_dsb, K_DSBUF, ndsb)); ndsb++; RET(0);
+        }
+        if (IS("DuplicateSoundBuffer")) { dsb_t *o = &dsbs[rd32(arg(c, 1) + 12)]; if (ndsb >= 64) RET(0x8878000Au);
+            dsbs[ndsb] = *o; wr32(arg(c, 2), mkobj(vt_dsb, K_DSBUF, ndsb)); ndsb++; RET(0); }
+        if (IS("GetCaps")) { uint32_t p = arg(c, 1); uint32_t sz = rd32(p); if (sz && sz <= 128) { memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz); } RET(0); }
+        RET(0);
+    }
+    if (kind == K_DSBUF) {
+        dsb_t *b = &dsbs[id];
+        if (IS("Lock")) {
+            uint32_t off = arg(c, 1), n = arg(c, 2), p1 = arg(c, 3), l1 = arg(c, 4), p2 = arg(c, 5), l2 = arg(c, 6);
+            if (b->bytes == 0) RET(0x88780032u);
+            if (off + n <= b->bytes) { wr32(p1, b->buf + off); wr32(l1, n); if (p2) wr32(p2, 0); if (l2) wr32(l2, 0); }
+            else { uint32_t first = b->bytes - off; wr32(p1, b->buf + off); wr32(l1, first); if (p2) wr32(p2, b->buf); if (l2) wr32(l2, n - first); }
+            RET(0);
+        }
+        if (IS("GetCurrentPosition")) { if (arg(c, 1)) wr32(arg(c, 1), 0); if (arg(c, 2)) wr32(arg(c, 2), 0); RET(0); }
+        if (IS("GetStatus")) { wr32(arg(c, 1), 0); RET(0); }
+        if (IS("GetVolume") || IS("GetPan") || IS("GetFrequency")) { wr32(arg(c, 1), 0); RET(0); }
+        RET(0);
+    }
+    RET(0);
+}
+
+/* ---- save the primary surface as a 24-bit BMP so we can look at what the game drew ---- */
+int mxt_dump_primary(const char *path) {
+    if (!primary_id) return -1;
+    surf_t *s = &surfs[primary_id];
+    uint32_t w = s->w, h = s->h, rowb = (w * 3 + 3) & ~3u, size = rowb * h;
+    FILE *f = fopen(path, "wb"); if (!f) return -2;
+    uint8_t hd[54] = {'B', 'M'}; uint32_t v;
+    v = 54 + size; memcpy(hd + 2, &v, 4); v = 54; memcpy(hd + 10, &v, 4); v = 40; memcpy(hd + 14, &v, 4);
+    memcpy(hd + 18, &w, 4); memcpy(hd + 22, &h, 4); hd[26] = 1; hd[28] = 24; memcpy(hd + 34, &size, 4);
+    fwrite(hd, 1, 54, f);
+    uint8_t *row = malloc(rowb); pal_t *p = &pals[s->pal];
+    for (int y = (int)h - 1; y >= 0; y--) {
+        memset(row, 0, rowb);
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t px = getpx(s, (int)x, y), r, g, b;
+            if (s->bpp == 8) { if (s->pal) { r = p->e[px][0]; g = p->e[px][1]; b = p->e[px][2]; } else { r = g = b = px; } }
+            else if (s->bpp == 16) { r = ((px >> 11) & 31) * 255 / 31; g = ((px >> 5) & 63) * 255 / 63; b = (px & 31) * 255 / 31; }
+            else { r = (px >> 16) & 255; g = (px >> 8) & 255; b = px & 255; }
+            row[x * 3] = (uint8_t)b; row[x * 3 + 1] = (uint8_t)g; row[x * 3 + 2] = (uint8_t)r;
+        }
+        fwrite(row, 1, rowb, f);
+    }
+    free(row); fclose(f);
+    return 0;
+}

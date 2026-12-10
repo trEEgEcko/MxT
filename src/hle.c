@@ -13,11 +13,13 @@
 #include <time.h>
 
 int mxt_hle_trace;
+static int clock_streak;
+static int ncont, magic_idx = -1;
 static char game_dir[512] = ".";
 void mxt_set_game_dir(const char *d) { snprintf(game_dir, sizeof game_dir, "%s", d); }
 
-#define MAX_IMPORTS 512
-static struct { char dll[32]; char name[64]; } imps[MAX_IMPORTS];
+#define MAX_IMPORTS 1024
+static struct { char dll[32]; char name[96]; int nargs; } imps[MAX_IMPORTS];
 static int nimps;
 
 /* ---- tiny guest heap (guest addresses must fit in 32 bits) ---- */
@@ -29,6 +31,7 @@ static uint32_t galloc(uint32_t n) {
     gheap_top += (n + 15) & ~15u;
     return p;
 }
+uint32_t mxt_galloc(uint32_t n) { return galloc(n); }
 static uint32_t gstr(const char *s) { uint32_t p = galloc(strlen(s) + 1); strcpy((char *)(uintptr_t)p, s); return p; }
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
@@ -42,7 +45,7 @@ int mxt_hle_init(const mxt_pe_info *info) {
     void *h = mmap((void *)(uintptr_t)GHEAP_BASE, GHEAP_SIZE, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
     if (h == MAP_FAILED || (uintptr_t)h != GHEAP_BASE) return -1;
-    if (!info->import_dir_va) return 0;
+    if (!info->import_dir_va) { magic_idx = mxt_hle_register("HLE", "guest-return", -2); return 0; }
     for (uint32_t d = info->import_dir_va; rd32(d + 12); d += 20) {
         uint32_t oft = rd32(d), ft = rd32(d + 16), name = rd32(d + 12);
         char dll[32]; snprintf(dll, sizeof dll, "%s", (char *)(uintptr_t)(info->image_base + name));
@@ -53,11 +56,19 @@ int mxt_hle_init(const mxt_pe_info *info) {
             if (e & 0x80000000u) snprintf(imps[nimps].name, 64, "#%u", e & 0xffff);
             else snprintf(imps[nimps].name, 64, "%s", (char *)(uintptr_t)(info->image_base + (e & 0x7fffffff) + 2));
             snprintf(imps[nimps].dll, 32, "%s", dll);
+            imps[nimps].nargs = -1;
             wr32(slot, HLE_BASE + nimps * 4);
             nimps++;
         }
     }
+    magic_idx = mxt_hle_register("HLE", "guest-return", -2);
     return 0;
+}
+int mxt_hle_register(const char *dll, const char *name, int nargs) {
+    if (nimps >= MAX_IMPORTS) return 0;
+    snprintf(imps[nimps].dll, 32, "%s", dll); snprintf(imps[nimps].name, 96, "%s", name);
+    imps[nimps].nargs = nargs;
+    return nimps++;
 }
 const char *mxt_hle_name(uint32_t i) { return i < (uint32_t)nimps ? imps[i].name : "?"; }
 
@@ -171,9 +182,31 @@ static uint32_t H(void) { return next_handle += 4; }
 
 typedef struct { const char *name; int nargs; } api_t;
 
+/* ---- calling back into game code ---- */
+#define MAX_CONT 16
+static struct { mxt_cont_fn fn; uint32_t state; } conts[MAX_CONT];
+int mxt_call_guest(x86_cpu *c, uint32_t fn, int nargs, const uint32_t *args, mxt_cont_fn k, uint32_t state) {
+    if (ncont >= MAX_CONT) { x86_stop(c, "guest callback nesting too deep"); return 1; }
+    conts[ncont].fn = k; conts[ncont].state = state; ncont++;
+    for (int i = nargs - 1; i >= 0; i--) { c->r[ESP] -= 4; memcpy((void *)(uintptr_t)c->r[ESP], &args[i], 4); }
+    c->r[ESP] -= 4; wr32(c->r[ESP], HLE_BASE + 4 * (uint32_t)magic_idx);
+    c->eip = fn;
+    return 0;
+}
+
 int mxt_hle_call(x86_cpu *c, uint32_t idx) {
+    if ((int)idx == magic_idx) {
+        if (ncont <= 0) { x86_stop(c, "guest return with no continuation"); return 1; }
+        ncont--;
+        return conts[ncont].fn(c, conts[ncont].state, c->r[EAX]);
+    }
     if (idx >= (uint32_t)nimps) { x86_stop(c, "bad API index %u", idx); return 1; }
     const char *n = imps[idx].name;
+    if (strcmp(n, "timeGetTime") != 0 && strcmp(n, "GetTickCount") != 0) clock_streak = 0;
+    if (imps[idx].nargs >= 0) {
+        if (mxt_hle_trace) fprintf(stderr, "[com] %s\n", n);
+        return mxt_com_call(c, n, imps[idx].nargs);
+    }
     if (mxt_hle_trace) fprintf(stderr, "[api] %s!%s ret=%08x\n", imps[idx].dll, n, rd32(c->r[ESP]));
 #define IS(x) (strcmp(n, x) == 0)
     if (IS("GetVersion")) { ret(c, 0, 0xC0000A04u); return 0; }
@@ -217,7 +250,9 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("GlobalLock") || IS("GlobalHandle")) { ret(c, 1, arg(c, 0)); return 0; }
     if (IS("GlobalUnlock") || IS("GlobalFree")) { ret(c, 1, 0); return 0; }
     /* ---- time / sleep / handles ---- */
-    if (IS("GetTickCount") || IS("timeGetTime")) { ret(c, 0, now_ms()); return 0; }
+    if (IS("GetTickCount") || IS("timeGetTime")) {
+        if (++clock_streak > 200) { usleep(300); }          /* game is busy-waiting on the clock: be kind to the battery */
+        ret(c, 0, now_ms()); return 0; }
     if (IS("Sleep")) { ret(c, 1, 0); return 0; }
     if (IS("timeBeginPeriod") || IS("timeEndPeriod")) { ret(c, 1, 0); return 0; }
     if (IS("timeGetDevCaps")) { uint32_t p = arg(c, 0); wr32(p, 1); wr32(p + 4, 1000000); ret(c, 2, 0); return 0; }
@@ -306,7 +341,9 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("GetMenu") || IS("IsMenu")) { ret(c, 1, 0); return 0; }
     if (IS("LoadMenuA")) { ret(c, 2, H()); return 0; }
     if (IS("PostQuitMessage")) { ret(c, 1, 0); return 0; }
-    if (IS("MessageBoxA")) { fprintf(stderr, "[MessageBox] %s | %s\n", (char *)(uintptr_t)arg(c, 2), (char *)(uintptr_t)arg(c, 1)); ret(c, 4, 1); return 0; }
+    if (IS("MessageBoxA")) { fprintf(stderr, "[MessageBox] %s | %s\n", (char *)(uintptr_t)arg(c, 2), (char *)(uintptr_t)arg(c, 1));
+        static const uint32_t answer[6] = {1, 1, 3, 2, 7, 2};     /* OK, OKCANCEL, ABORT, CANCEL, NO, CANCEL: never "retry" */
+        ret(c, 4, answer[(arg(c, 3) & 0xF) % 6]); return 0; }
     if (IS("wsprintfA")) { uint32_t n2 = do_wsprintf(arg(c, 0), arg(c, 1), c->r[ESP] + 12); ret(c, 0, n2); return 0; }
     /* ---- multimedia stubs: no CD audio, joystick or aux mixer ---- */
     if (IS("mciSendStringA")) { ret(c, 4, 1); return 0; }
@@ -318,6 +355,9 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("auxGetVolume") || IS("auxSetVolume")) { ret(c, 2, 2); return 0; }
     if (IS("joyGetDevCapsA")) { ret(c, 3, 167); return 0; }
     if (IS("joyGetPosEx")) { ret(c, 2, 167); return 0; }
+    if (IS("DirectDrawCreate")) { wr32(arg(c, 1), mxt_com_new_dd()); ret(c, 3, 0); return 0; }
+    if (IS("DirectInputCreateA")) { wr32(arg(c, 2), mxt_com_new_di()); ret(c, 4, 0); return 0; }
+    if (IS("DirectSoundCreate")) { wr32(arg(c, 1), mxt_com_new_ds()); ret(c, 3, 0); return 0; }
     if (IS("ExitProcess")) { x86_stop(c, "ExitProcess(%u)", arg(c, 0)); return 1; }
     x86_stop(c, "unimplemented API %s!%s (called from %08x)", imps[idx].dll, n, rd32(c->r[ESP]));
     return 1;
