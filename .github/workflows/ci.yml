@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure and build
+        run: |
+          cmake -S . -B build
+          cmake --build build
+      - name: Tool self-tests (synthetic files only)
+        run: python3 tools/test_tools.py
+      - name: Refuse game files in the repo
+        run: |
+          if git ls-files | grep -iE '\.(exe|dll|rbh|vmc|pal|sky|hlp|dat|bmp|iso|bin|img|zip|7z)$'; then
+            echo "Game files found in repository"; exit 1
+          fi

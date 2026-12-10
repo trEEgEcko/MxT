@@ -1,0 +1,25 @@
+# Never commit original game files or anything derived from them
+*.exe
+*.dll
+*.rbh
+*.vmc
+*.pal
+*.sky
+*.hlp
+*.dat
+*.bmp
+*.zip
+*.7z
+*.iso
+*.bin
+*.img
+generated/
+cache/
+gamedata/
+build/
+out/
+*.obj
+*.o
+.vs/
+.idea/
+__pycache__/

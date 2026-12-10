@@ -1,0 +1,13 @@
+{
+  "_comment": "SHA-256 of the exact original executables this project supports. Hashes identify files; they do not contain any game bytes.",
+  "MANXTT.EXE": {
+    "sha256": "6d87e268e3dde026fdc7f6467abef27929774d1c1e89ee7b891ea426b5cffe56",
+    "size": 590336,
+    "build": "software renderer (DirectDraw), Watcom C/C++32, PE timestamp 1997-11-14"
+  },
+  "GLMANXTT.EXE": {
+    "sha256": "6c352d2a5d83974f8f1714dd80c2eb7abc7afc79fe8f6074c5f0fef9970abc0c",
+    "size": 607232,
+    "build": "Glide renderer, same source, PE timestamp 1997-11-14"
+  }
+}

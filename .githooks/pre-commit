@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks commits that contain original game files.
+bad=$(git diff --cached --name-only --diff-filter=ACM | grep -iE '\.(exe|dll|rbh|vmc|pal|sky|hlp|dat|bmp|iso|bin|img|zip|7z)$')
+if [ -n "$bad" ]; then
+  echo "BLOCKED: these files must not be committed (original game data / binaries):"
+  echo "$bad"
+  exit 1
+fi
