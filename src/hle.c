@@ -42,9 +42,16 @@ static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, (void *)(uintptr_t)a, 
 
 int mxt_hle_init(const mxt_pe_info *info) {
     g_info = *info;
-    void *h = mmap((void *)(uintptr_t)GHEAP_BASE, GHEAP_SIZE, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
-    if (h == MAP_FAILED || (uintptr_t)h != GHEAP_BASE) return -1;
+    /* 0x10000000 first (same as always); Android's runtime may already use it, so try other 64 MB slots below 4 GB */
+    int ok = 0;
+    for (uint32_t base = GHEAP_BASE, tries = 0; tries < 60 && !ok; tries++, base += GHEAP_SIZE) {
+        if (base < GHEAP_BASE || base > 0xE0000000u) base = 0x20000000u;
+        void *h = mmap((void *)(uintptr_t)base, GHEAP_SIZE, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
+        if (h != MAP_FAILED && (uintptr_t)h == base) { gheap_top = base; ok = 1; }
+        else if (h != MAP_FAILED) munmap(h, GHEAP_SIZE);
+    }
+    if (!ok) return -1;
     if (!info->import_dir_va) { magic_idx = mxt_hle_register("HLE", "guest-return", -2); return 0; }
     for (uint32_t d = info->import_dir_va; rd32(d + 12); d += 20) {
         uint32_t oft = rd32(d), ft = rd32(d + 16), name = rd32(d + 12);
