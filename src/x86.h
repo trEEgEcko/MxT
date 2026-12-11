@@ -34,6 +34,7 @@ void x86_stop(x86_cpu *c, const char *fmt, ...);
 int  x86_step(x86_cpu *c);
 void x86_run(x86_cpu *c, uint64_t budget);   /* fast path: runs up to `budget` instructions */
 void x86_flush_flags(x86_cpu *c);
+extern uint64_t x86_slow_hist[768];   /* how often each opcode took the slow (reference) path: [op], [256+op] = 0f op, [512+op] = 66-prefixed op */
 void x86_icache_invalidate(uint32_t addr, uint32_t len);   /* call if game code was modified */                    /* 0 = ok, nonzero = stopped */
 uint32_t x86_pop32(x86_cpu *c);
 void x86_push32(x86_cpu *c, uint32_t v);

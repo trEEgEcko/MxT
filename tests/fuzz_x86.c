@@ -37,7 +37,7 @@ static void mem(int r) {
     if (big) b4(pick(0xe00)); else b1(pick(0x70));
 }
 static void gen_one(void) {
-    uint32_t k = pick(64), op = pick(8), r;
+    uint32_t k = pick(78), op = pick(8), r;
     switch (k) {
     case 0: case 1: case 2: b1((op << 3) | 1); b1(0xC0 | (anyreg() << 3) | dst()); break;                 /* alu r/m32(reg), r32 */
     case 3: case 4: case 5: b1((op << 3) | 3); b1(0xC0 | (dst() << 3) | anyreg()); break;                 /* alu r32, r/m32(reg) */
@@ -92,7 +92,18 @@ static void gen_one(void) {
     case 60: b1(0x66); b1((op << 3) | 1); b1(0xC0 | (anyreg() << 3) | dst()); break;                    /* 16-bit alu (slow path) */
     case 61: b1((op << 3) | 0); b1(0xC0 | (anyreg() << 3) | dst8()); break;                              /* 8-bit alu (slow path) */
     case 62: b1(0x80); b1(0xC0 | (op << 3) | dst8()); b1(rnd()); break;                                  /* 8-bit alu imm */
-    default: b1(0x0f); b1(0xc8 + dst()); break;                                                          /* bswap (slow path) */
+    case 63: b1(0x0f); b1(0xc8 + dst()); break;                                                          /* bswap (slow path) */
+    case 64: case 65: b1((op << 3) | 0); mem(anyreg()); break;                                           /* alu [m8], r8 */
+    case 66: case 67: b1((op << 3) | 2); mem(dst8()); break;                                             /* alu r8, [m8] */
+    case 68: case 69: b1((op << 3) | 4); b1(rnd()); break;                                               /* alu al, imm8 */
+    case 70: b1(0x80); mem(op); b1(rnd()); break;                                                        /* alu [m8], imm8 */
+    case 71: b1(0x84); b1(0xC0 | (anyreg() << 3) | dst8()); break;                                       /* test r8, r8 */
+    case 72: b1(0x84); mem(anyreg()); break;                                                             /* test [m8], r8 */
+    case 73: b1(0xa8); b1(rnd()); break;                                                                 /* test al, imm8 */
+    case 74: b1(0xfe); b1(0xC0 | (pick(2) << 3) | dst8()); break;                                        /* inc/dec r8 */
+    case 75: b1(0xfe); mem(pick(2)); break;                                                              /* inc/dec [m8] */
+    case 76: b1(0xff); mem(pick(2)); break;                                                              /* inc/dec [m32] */
+    default: b1(0xff); b1(0xC0 | (pick(2) << 3) | dst()); break;                                         /* inc/dec r32 (ff form) */
     }
     (void)r;
 }

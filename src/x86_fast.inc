@@ -10,6 +10,7 @@ typedef struct dins dins;
 typedef void (*hfn)(x86_cpu *, const dins *);
 struct dins { hfn fn; uint32_t next, imm, disp; uint8_t a, b, base, idx, sc, cc; };
 
+uint64_t x86_slow_hist[768];
 static dins *icache[CODE_SIZE];
 static dins *pool; static int pool_left;
 static dins *newd(void) {
@@ -161,6 +162,20 @@ static void h_rep_stosb(x86_cpu *c, const dins *d) { (void)d;
     while (n) { wr(t, 1, v); t += st; n--; }
     c->r[ECX] = 0; c->r[EDI] = t; }
 
+
+/* ---- inc/dec on memory, and 8-bit ALU (flags via the reference helper: eager but still pre-decoded) ---- */
+static void h_inc_m(x86_cpu *c, const dins *d) { uint32_t ad = EA(d), a = rd(ad, 4), cf = f_cf(c); wr(ad, 4, a + 1); c->la = a; c->lb = 1; c->lres = a + 1; c->lcf = cf; c->lop = L_INC; }
+static void h_dec_m(x86_cpu *c, const dins *d) { uint32_t ad = EA(d), a = rd(ad, 4), cf = f_cf(c); wr(ad, 4, a - 1); c->la = a; c->lb = 1; c->lres = a - 1; c->lcf = cf; c->lop = L_DEC; }
+static inline uint32_t alu8(x86_cpu *c, int cc, uint32_t a, uint32_t b) { fl_flush(c); return alu(c, cc == 8 ? 4 : cc, a, b, 1); }
+#define STORE8(cc) ((cc) != 7 && (cc) != 8)
+static void h8_rr(x86_cpu *c, const dins *d) { uint32_t r = alu8(c, d->cc, rg(c, d->a, 1), rg(c, d->b, 1)); if (STORE8(d->cc)) sg(c, d->a, 1, r); }
+static void h8_rm(x86_cpu *c, const dins *d) { uint32_t r = alu8(c, d->cc, rg(c, d->a, 1), rd(EA(d), 1)); if (STORE8(d->cc)) sg(c, d->a, 1, r); }
+static void h8_mr(x86_cpu *c, const dins *d) { uint32_t ad = EA(d); uint32_t r = alu8(c, d->cc, rd(ad, 1), rg(c, d->b, 1)); if (STORE8(d->cc)) wr(ad, 1, r); }
+static void h8_ri(x86_cpu *c, const dins *d) { uint32_t r = alu8(c, d->cc, rg(c, d->a, 1), d->imm); if (STORE8(d->cc)) sg(c, d->a, 1, r); }
+static void h8_mi(x86_cpu *c, const dins *d) { uint32_t ad = EA(d); uint32_t r = alu8(c, d->cc, rd(ad, 1), d->imm); if (STORE8(d->cc)) wr(ad, 1, r); }
+static void h8_incdec_r(x86_cpu *c, const dins *d) { fl_flush(c); uint32_t cf = c->eflags & F_CF; sg(c, d->a, 1, alu(c, d->cc ? 5 : 0, rg(c, d->a, 1), 1, 1)); setf(c, F_CF, cf); }
+static void h8_incdec_m(x86_cpu *c, const dins *d) { fl_flush(c); uint32_t cf = c->eflags & F_CF, ad = EA(d); wr(ad, 1, alu(c, d->cc ? 5 : 0, rd(ad, 1), 1, 1)); setf(c, F_CF, cf); }
+
 /* ---- decoder ---- */
 static uint32_t rd32p(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 /* returns bytes used; *isreg: register form (rm in *rm) or memory form (fields filled in d) */
@@ -196,13 +211,26 @@ static dins *decode(uint32_t eip) {
         else if (form == 3) { n = pm(p, d, &regf, &isreg, &rm); p += n; d->a = (uint8_t)regf;
             if (isreg) { d->b = (uint8_t)rm; d->fn = T_rr[op]; } else d->fn = T_rm[op]; }
         else if (form == 5) { d->a = EAX; d->imm = rd32p(p); p += 4; d->fn = T_ri[op]; }
-        else goto done;
+        else if (form == 0) { n = pm(p, d, &regf, &isreg, &rm); p += n; d->cc = (uint8_t)op;
+            if (isreg) { d->a = (uint8_t)rm; d->b = (uint8_t)regf; d->fn = h8_rr; } else { d->b = (uint8_t)regf; d->fn = h8_mr; } }
+        else if (form == 2) { n = pm(p, d, &regf, &isreg, &rm); p += n; d->cc = (uint8_t)op; d->a = (uint8_t)regf;
+            if (isreg) { d->b = (uint8_t)rm; d->fn = h8_rr; } else d->fn = h8_rm; }
+        else if (form == 4) { d->cc = (uint8_t)op; d->a = EAX; d->imm = *p++; d->fn = h8_ri; }
         goto done;
     }
     switch (opc) {
     case 0x81: case 0x83: { int op; n = pm(p, d, &op, &isreg, &rm); p += n;
         if (opc == 0x81) { d->imm = rd32p(p); p += 4; } else { d->imm = (uint32_t)(int32_t)(int8_t)*p; p += 1; }
         if (isreg) { d->a = (uint8_t)rm; d->fn = T_ri[op]; } else d->fn = T_mi[op];
+        break; }
+    case 0x80: { int op; n = pm(p, d, &op, &isreg, &rm); p += n; d->cc = (uint8_t)op; d->imm = *p++;
+        if (isreg) { d->a = (uint8_t)rm; d->fn = h8_ri; } else d->fn = h8_mi; break; }
+    case 0x84: n = pm(p, d, &regf, &isreg, &rm); p += n; d->cc = 8;
+        if (isreg) { d->a = (uint8_t)rm; d->b = (uint8_t)regf; d->fn = h8_rr; } else { d->b = (uint8_t)regf; d->fn = h8_mr; }
+        break;
+    case 0xa8: d->cc = 8; d->a = EAX; d->imm = *p++; d->fn = h8_ri; break;
+    case 0xfe: { int sub; n = pm(p, d, &sub, &isreg, &rm);
+        if (sub <= 1) { p += n; d->cc = (uint8_t)sub; if (isreg) { d->a = (uint8_t)rm; d->fn = h8_incdec_r; } else d->fn = h8_incdec_m; }
         break; }
     case 0x85: n = pm(p, d, &regf, &isreg, &rm); p += n;
         if (isreg) { d->a = (uint8_t)rm; d->b = (uint8_t)regf; d->fn = T_rr[8]; } else { d->b = (uint8_t)regf; d->fn = T_mr[8]; }
@@ -257,7 +285,8 @@ static dins *decode(uint32_t eip) {
         else if (isreg && (sub == 2 || sub == 3)) { p += n; d->a = (uint8_t)rm; d->fn = sub == 2 ? h_not_r : h_neg_r; }
         break; }
     case 0xff: { int sub; n = pm(p, d, &sub, &isreg, &rm);
-        if (sub == 2) { p += n; if (isreg) { d->a = (uint8_t)rm; d->fn = h_call_r; } else d->fn = h_call_m; }
+        if (sub == 0 || sub == 1) { p += n; if (isreg) { d->a = (uint8_t)rm; d->fn = sub ? h_dec_r : h_inc_r; } else d->fn = sub ? h_dec_m : h_inc_m; }
+        else if (sub == 2) { p += n; if (isreg) { d->a = (uint8_t)rm; d->fn = h_call_r; } else d->fn = h_call_m; }
         else if (sub == 4) { p += n; if (isreg) { d->a = (uint8_t)rm; d->fn = h_jmp_r; } else d->fn = h_jmp_m; }
         else if (sub == 6) { p += n; if (isreg) { d->a = (uint8_t)rm; d->fn = h_push_r; } else d->fn = h_push_m; }
         break; }
@@ -309,7 +338,11 @@ void x86_run(x86_cpu *c, uint64_t budget) {
             uint32_t at = c->eip;
             c->eip = d->next;
             c->icount++;
-            if (d->fn == h_slow) { c->eip = at; c->icount--; x86_step(c); }
+            if (d->fn == h_slow) {
+                const uint8_t *q = (const uint8_t *)(uintptr_t)at; int p66 = 0;
+                while (*q == 0x66 || *q == 0x64 || *q == 0x65 || *q == 0x2e || *q == 0x3e || *q == 0x26 || *q == 0x36 || *q == 0xf0 || *q == 0xf2 || *q == 0xf3) { if (*q == 0x66) p66 = 1; q++; }
+                x86_slow_hist[*q == 0x0f ? 256 + q[1] : p66 ? 512 + *q : *q]++;
+                c->eip = at; c->icount--; x86_step(c); }
             else d->fn(c, d);
         } else {
             x86_step(c);

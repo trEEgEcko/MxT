@@ -40,6 +40,11 @@ static void prof_report(void) {
     for (int i = 0; i < 4096; i++) if (prof_bucket[i]) b[nb++] = ((uint64_t)prof_bucket[i] << 32) | (0x410000u + i * 256);
     qsort(b, nb, sizeof b[0], cmp_u64);
     for (int i = 0; i < nb && i < 20; i++) printf("  %08x  %5.1f%%\n", (uint32_t)b[i], 100.0 * (b[i] >> 32) / prof_total);
+    printf("opcodes that still take the slow path (count, %% of all instructions):\n");
+    { uint64_t sv[768]; int ns = 0; for (int i = 0; i < 768; i++) if (x86_slow_hist[i]) sv[ns++] = (x86_slow_hist[i] << 10) | (uint64_t)i;
+      qsort(sv, ns, sizeof sv[0], cmp_u64);
+      for (int i = 0; i < ns && i < 24; i++) { int k = (int)(sv[i] & 1023); uint64_t cnt = sv[i] >> 10;
+        printf("  %s%02x  %llu  (%.2f%%)\n", k >= 512 ? "66 " : k >= 256 ? "0f " : "", k & 255, (unsigned long long)cnt, 100.0 * cnt / (prof_total ? (double)prof_total * 211 : 1)); } }
     printf("hottest single addresses:\n");
     for (int i = 0; i < n && i < 15; i++) printf("  %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / prof_total);
 }
