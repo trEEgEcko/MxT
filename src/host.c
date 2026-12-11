@@ -1,0 +1,78 @@
+/* host.c - game thread for a window host. Same setup as run_main.c, but no command line. */
+#define _GNU_SOURCE
+#include "host.h"
+#include "pe_loader.h"
+#include "x86.h"
+#include "hle.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+
+#define STACK_BASE 0x00200000u
+#define STACK_SIZE 0x00100000u
+
+static pthread_t th;
+static volatile int running, want_stop, started;
+static char stop_text[200];
+static char exe[1024];
+static pthread_mutex_t fmu = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t shot[640 * 480], shot_n;
+
+static void *game_thread(void *arg) {
+    (void)arg;
+    mxt_pe_info in;
+    int rc = mxt_pe_load(exe, &in);
+    if (rc) { snprintf(stop_text, sizeof stop_text, "load failed: %s", mxt_pe_strerror(rc)); goto done; }
+    { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
+      char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
+      mxt_set_game_dir(dir); }
+    if (mxt_hle_init(&in)) { snprintf(stop_text, sizeof stop_text, "hle init failed"); goto done; }
+    void *s = mmap((void *)(uintptr_t)STACK_BASE, STACK_SIZE, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (s == MAP_FAILED || (uintptr_t)s != STACK_BASE) { snprintf(stop_text, sizeof stop_text, "stack map failed"); goto done; }
+    void *t = mmap((void *)(uintptr_t)0x001F0000u, 0x1000, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (t == MAP_FAILED || (uintptr_t)t != 0x001F0000u) { snprintf(stop_text, sizeof stop_text, "teb map failed"); goto done; }
+    uint32_t *teb = (uint32_t *)t;
+    teb[0] = 0xFFFFFFFFu; teb[1] = STACK_BASE + STACK_SIZE; teb[2] = STACK_BASE; teb[6] = 0x001F0000u;
+
+    static x86_cpu c; memset(&c, 0, sizeof c);
+    c.fs_base = 0x001F0000u; c.fcw = 0x37f;
+    x86_hle = mxt_hle_call;
+    c.eip = in.entry_va;
+    c.r[ESP] = STACK_BASE + STACK_SIZE - 16;
+    c.eflags = 2;
+    uint32_t last = 0xFFFFFFFFu;
+    while (!c.stopped && !want_stop) {
+        x86_run(&c, 4096);
+        if (mxt_frames != last) {                 /* a new frame: take a snapshot for the UI thread */
+            last = mxt_frames;
+            static uint32_t tmp[640 * 480]; uint32_t w, h;
+            if (mxt_get_frame_argb(tmp, &w, &h) == 0 && w == 640 && h == 480) {
+                pthread_mutex_lock(&fmu); memcpy(shot, tmp, sizeof shot); shot_n = mxt_frames; pthread_mutex_unlock(&fmu);
+            }
+        }
+    }
+    snprintf(stop_text, sizeof stop_text, "%s", c.stopped ? c.stop_reason : "stopped by host");
+done:
+    running = 0;
+    return 0;
+}
+
+int mxt_host_start(const char *exe_path) {
+    if (started) return -1;                       /* the loader maps at fixed addresses: one game per process */
+    snprintf(exe, sizeof exe, "%s", exe_path);
+    stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
+    if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
+    return 0;
+}
+void mxt_host_stop(void) { want_stop = 1; }
+int mxt_host_running(char *reason, int n) { if (reason && n > 0) snprintf(reason, n, "%s", stop_text); return running; }
+uint32_t mxt_host_frame(uint32_t *out) {
+    uint32_t n;
+    pthread_mutex_lock(&fmu); n = shot_n; if (n) memcpy(out, shot, sizeof shot); pthread_mutex_unlock(&fmu);
+    return n;
+}
+void mxt_host_key(int scan, int down) { if (scan >= 0 && scan < 256) mxt_keys[scan] = down ? 0x80 : 0; }

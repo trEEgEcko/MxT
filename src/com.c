@@ -326,3 +326,22 @@ uint32_t mxt_primary_hash(void) {
     if (s->bpp == 8 && s->pal) for (int i = 0; i < 256; i++) for (int k = 0; k < 3; k++) { h ^= pals[s->pal].e[i][k]; h *= 16777619u; }
     return h;
 }
+
+/* ---- for a host window: convert the primary surface to 32-bit pixels (0xAARRGGBB, A = 255) ----
+ * out must hold w*h uint32_t (the game is 640x480). Returns 0 = ok, -1 = no picture yet. */
+int mxt_get_frame_argb(uint32_t *out, uint32_t *w_out, uint32_t *h_out) {
+    if (!primary_id) return -1;
+    surf_t *s = &surfs[primary_id]; pal_t *p = &pals[s->pal];
+    *w_out = s->w; *h_out = s->h;
+    for (uint32_t y = 0; y < s->h; y++) {
+        const uint8_t *row = (const uint8_t *)(uintptr_t)(s->buf + y * s->pitch);
+        for (uint32_t x = 0; x < s->w; x++) {
+            uint32_t r, g, b;
+            if (s->bpp == 8) { uint8_t px = row[x]; if (s->pal) { r = p->e[px][0]; g = p->e[px][1]; b = p->e[px][2]; } else r = g = b = px; }
+            else if (s->bpp == 16) { uint16_t px; memcpy(&px, row + x * 2, 2); r = ((px >> 11) & 31) * 255 / 31; g = ((px >> 5) & 63) * 255 / 63; b = (px & 31) * 255 / 31; }
+            else { uint32_t px; memcpy(&px, row + x * 4, 4); r = (px >> 16) & 255; g = (px >> 8) & 255; b = px & 255; }
+            out[y * s->w + x] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+    }
+    return 0;
+}

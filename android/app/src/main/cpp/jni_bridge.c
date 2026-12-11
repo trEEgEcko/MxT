@@ -1,0 +1,33 @@
+/* jni_bridge.c - thin glue between MainActivity.java and src/host.c */
+#include <jni.h>
+#include <android/log.h>
+#include "host.h"
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "MxT", __VA_ARGS__)
+
+JNIEXPORT jint JNICALL Java_com_mxt_manxtt_MainActivity_nativeStart(JNIEnv *env, jobject o, jstring path) {
+    const char *p = (*env)->GetStringUTFChars(env, path, 0);
+    LOG("start %s", p);
+    int rc = mxt_host_start(p);
+    (*env)->ReleaseStringUTFChars(env, path, p);
+    return rc;
+}
+
+/* returns the frame counter (0 = no picture yet); fills out[640*480] with ARGB pixels */
+JNIEXPORT jlong JNICALL Java_com_mxt_manxtt_MainActivity_nativeFrame(JNIEnv *env, jobject o, jintArray out) {
+    static uint32_t buf[640 * 480];
+    uint32_t n = mxt_host_frame(buf);
+    if (n) (*env)->SetIntArrayRegion(env, out, 0, 640 * 480, (const jint *)buf);
+    return (jlong)n;
+}
+
+JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeKey(JNIEnv *env, jobject o, jint scan, jboolean down) {
+    mxt_host_key(scan, down);
+}
+
+/* null while the game runs, otherwise the reason it stopped */
+JNIEXPORT jstring JNICALL Java_com_mxt_manxtt_MainActivity_nativeStopped(JNIEnv *env, jobject o) {
+    char r[200];
+    if (mxt_host_running(r, sizeof r)) return 0;
+    return (*env)->NewStringUTF(env, r);
+}

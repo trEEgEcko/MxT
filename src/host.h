@@ -1,0 +1,15 @@
+/* host.h - run the game on a background thread and let a window (Android, SDL, ...) look at it. */
+#ifndef MXT_HOST_H
+#define MXT_HOST_H
+#include <stdint.h>
+/* Start the game. exe_path = the user's MANXTT.EXE (its folder holds DATA etc). 0 = started. */
+int  mxt_host_start(const char *exe_path);
+void mxt_host_stop(void);
+/* 1 while the game thread is alive; reason (may be NULL) gets the stop text after it ended. */
+int  mxt_host_running(char *reason, int reason_len);
+/* Copy the current picture (640x480 ARGB) into out (needs 640*480 uint32_t).
+ * Returns the frame counter, or 0 if there is no picture yet. */
+uint32_t mxt_host_frame(uint32_t *out);
+/* Keyboard from the UI: scan = DirectInput scancode (Enter 1c, Esc 01, Z 2c, ...). */
+void mxt_host_key(int scan, int down);
+#endif
