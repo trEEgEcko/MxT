@@ -1,0 +1,10 @@
+[run] saved generated/f_0050.bmp hash=5e8faca2
+[run] saved generated/f_0100.bmp hash=0b946daf
+[run] saved generated/f_0150.bmp hash=099782e3
+[run] saved generated/f_0200.bmp hash=019a6185
+[run] saved generated/f_0250.bmp hash=4fea8db1
+[run] saved generated/f_0300.bmp hash=b1fe5826
+[run] saved generated/f_0350.bmp hash=9aad8811
+[run] saved generated/f_0400.bmp hash=8b39f098
+[run] saved generated/f_0450.bmp hash=4de88f6d
+final picture hash=4de88f6d
