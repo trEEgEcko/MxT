@@ -200,6 +200,7 @@ static int pm(const uint8_t *p, dins *d, int *regf, int *isreg, int *rm) {
     return n;
 }
 
+#include "x86_fill.inc"
 static dins *decode(uint32_t eip) {
     const uint8_t *p = (const uint8_t *)(uintptr_t)eip;
     dins *d = newd();
@@ -332,6 +333,7 @@ done:
     /* for relative jumps/calls, convert the stored displacement into an absolute target */
     if (d->fn == h_jcc || d->fn == h_jmp || d->fn == h_call) d->imm = eip + len + d->imm;
     d->next = eip + len;
+    fill_hook(eip, d);
     return d;
 }
 
