@@ -67,6 +67,7 @@ static void h_fpu(x86_cpu *c, const dins *d) { if (c->lop) fl_flush(c); c->eip =
 static void h_fwait(x86_cpu *c, const dins *d) { (void)c; (void)d; }
 static void h_sahf(x86_cpu *c, const dins *d) { (void)d; if (c->lop) fl_flush(c); uint32_t ah = (c->r[EAX] >> 8) & 0xd5; c->eflags = (c->eflags & ~0xd5u) | ah | 2; }
 static void h_incdec16(x86_cpu *c, const dins *d) { if (c->lop) fl_flush(c); uint32_t cf = c->eflags & F_CF; sg(c, d->a, 2, alu(c, d->cc ? 5 : 0, rg(c, d->a, 2), 1, 2)); setf(c, F_CF, cf); }
+static void h_movs(x86_cpu *c, const dins *d) { __typeof__(c->rep) r = c->rep; __typeof__(c->osz) o = c->osz; c->rep = d->a; c->osz = d->b; strop(c, d->cc); c->rep = r; c->osz = o; }
 
 /* ---- ALU handlers: rr (reg,reg) rm (reg,mem) mr (mem,reg) ri (reg,imm) mi (mem,imm) ---- */
 #define DEF_ALU(NAME, OP, STORE) \
@@ -320,6 +321,7 @@ static dins *decode(uint32_t eip) {
 case 0xd8: case 0xd9: case 0xda: case 0xdb: case 0xdc: case 0xdd: case 0xde: case 0xdf: { n = pm(p, d, &regf, &isreg, &rm); d->imm = (uint32_t)(uintptr_t)p; d->cc = opc; p += n; d->fn = h_fpu; break; }
 case 0x9b: d->fn = h_fwait; break;
 case 0x9e: d->fn = h_sahf; break;
+case 0xa4: case 0xa5: d->a = 0; d->b = 4; d->cc = opc; d->fn = h_movs; break;
 case 0x66: if (*p >= 0x40 && *p <= 0x4f) { d->a = *p & 7; d->cc = *p >= 0x48; p++; d->fn = h_incdec16; } break;
     default: break;
     }
