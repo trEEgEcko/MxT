@@ -121,7 +121,10 @@ static int find_next(int h, uint32_t out) {
         if (!fnmatch(finds[h].pat, e->d_name, FNM_CASEFOLD)) { fill_find(out, finds[h].dir, e->d_name); return 1; }
     return 0;
 }
-static uint32_t now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000u + t.tv_nsec / 1000000u); }
+const uint64_t *mxt_vclock_icount;
+static uint32_t now_ms(void) {
+    if (mxt_vclock_icount) return (uint32_t)(*mxt_vclock_icount / 50000u);   /* 50M emulated instructions = 1 second */
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000u + t.tv_nsec / 1000000u); }
 
 static uint32_t do_wsprintf(uint32_t bufg, uint32_t fmtg, uint32_t argp) {
     char *out = (char *)(uintptr_t)bufg; const char *f = (const char *)(uintptr_t)fmtg; char *o0 = out;
@@ -251,7 +254,7 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("GlobalUnlock") || IS("GlobalFree")) { ret(c, 1, 0); return 0; }
     /* ---- time / sleep / handles ---- */
     if (IS("GetTickCount") || IS("timeGetTime")) {
-        if (++clock_streak > 200) { usleep(300); }          /* game is busy-waiting on the clock: be kind to the battery */
+        if (++clock_streak > 200 && !mxt_vclock_icount) { usleep(300); }          /* game is busy-waiting on the clock: be kind to the battery */
         ret(c, 0, now_ms()); return 0; }
     if (IS("Sleep")) { ret(c, 1, 0); return 0; }
     if (IS("timeBeginPeriod") || IS("timeEndPeriod")) { ret(c, 1, 0); return 0; }

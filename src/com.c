@@ -315,3 +315,14 @@ int mxt_dump_primary(const char *path) {
     free(row); fclose(f);
     return 0;
 }
+
+uint32_t mxt_primary_hash(void) {
+    if (!primary_id) return 0;
+    surf_t *s = &surfs[primary_id]; uint32_t h = 2166136261u;
+    for (uint32_t y = 0; y < s->h; y++) {
+        const uint8_t *row = (const uint8_t *)(uintptr_t)(s->buf + y * s->pitch);
+        for (uint32_t x = 0; x < s->w * (s->bpp / 8); x++) { h ^= row[x]; h *= 16777619u; }
+    }
+    if (s->bpp == 8 && s->pal) for (int i = 0; i < 256; i++) for (int k = 0; k < 3; k++) { h ^= pals[s->pal].e[i][k]; h *= 16777619u; }
+    return h;
+}

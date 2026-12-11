@@ -1,5 +1,7 @@
 /* mxt_run: load the game exe and run it in the interpreter.
- * usage: mxt_run GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan_hex:hold]...
+ * usage: mxt_run GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan_hex:hold]... [-p] [-v]
+ *   -v   deterministic clock (derived from the instruction count) so two runs give identical pictures
+ *   -p   profile: print the hottest code addresses at the end
  *   -t   print every API call        -f N  stop after N frames
  *   -d   save the last frame (BMP)   -e N  also save a BMP every N frames into generated/f_NNNN.bmp
  *   -k   hold a DirectInput key (scancode in hex, e.g. 1c = Enter) for `hold` frames starting at `frame` */
@@ -16,11 +18,35 @@
 #define STACK_SIZE 0x00100000u
 
 static int itrace;
+
+/* ---- tiny sampling profiler: every Nth instruction, remember where we are ---- */
+static uint32_t prof_addr[65536], prof_cnt[65536], prof_bucket[4096], prof_api, prof_total;
+static void prof_add(uint32_t a) {
+    prof_total++;
+    if (a >= HLE_BASE) { prof_api++; return; }
+    if (a >= 0x410000 && ((a - 0x410000) >> 8) < 4096) prof_bucket[(a - 0x410000) >> 8]++;
+    uint32_t h = (a * 2654435761u) >> 16;
+    while (prof_cnt[h] && prof_addr[h] != a) h = (h + 1) & 0xffff;
+    prof_addr[h] = a; prof_cnt[h]++;
+}
+static int cmp_u64(const void *x, const void *y) { uint64_t a = *(const uint64_t *)x, b = *(const uint64_t *)y; return a < b ? 1 : a > b ? -1 : 0; }
+static void prof_report(void) {
+    static uint64_t v[65536]; int n = 0;
+    for (int i = 0; i < 65536; i++) if (prof_cnt[i]) v[n++] = ((uint64_t)prof_cnt[i] << 32) | prof_addr[i];
+    qsort(v, n, sizeof v[0], cmp_u64);
+    printf("--- profile: %u samples (%u in API/HLE code) ---\nhottest 256-byte blocks:\n", prof_total, prof_api);
+    uint64_t b[4096]; int nb = 0;
+    for (int i = 0; i < 4096; i++) if (prof_bucket[i]) b[nb++] = ((uint64_t)prof_bucket[i] << 32) | (0x410000u + i * 256);
+    qsort(b, nb, sizeof b[0], cmp_u64);
+    for (int i = 0; i < nb && i < 20; i++) printf("  %08x  %5.1f%%\n", (uint32_t)b[i], 100.0 * (b[i] >> 32) / prof_total);
+    printf("hottest single addresses:\n");
+    for (int i = 0; i < n && i < 15; i++) printf("  %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / prof_total);
+}
 typedef struct { uint32_t frame, scan, hold; } keyev_t;
 
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan:hold]\n", argv[0]); return 2; }
-    uint64_t maxi = 50000000ull; uint32_t maxframes = 0, every = 0; const char *dump = 0;
+    uint64_t maxi = 50000000ull; int prof = 0, vclock = 0; uint32_t maxframes = 0, every = 0; const char *dump = 0;
     keyev_t keys[64]; int nkeys = 0;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "-f") && i + 1 < argc) maxframes = (uint32_t)strtoul(argv[++i], 0, 0);
@@ -33,6 +59,8 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "-t")) mxt_hle_trace = 1;
         else if (!strcmp(argv[i], "-i")) itrace = 1;
+        else if (!strcmp(argv[i], "-p")) prof = 1;
+        else if (!strcmp(argv[i], "-v")) vclock = 1;
         else maxi = strtoull(argv[i], 0, 0);
     }
     mxt_pe_info in;
@@ -59,11 +87,13 @@ int main(int argc, char **argv) {
     c.eip = in.entry_va;
     c.r[ESP] = STACK_BASE + STACK_SIZE - 16;
     c.eflags = 2;
+    if (vclock) mxt_vclock_icount = &c.icount;
     uint32_t last_frames = 0xFFFFFFFFu; int dumped = 0;
     while (!c.stopped && c.icount < maxi && !(maxframes && mxt_frames >= maxframes)) {
         if (itrace && c.eip < HLE_BASE) { const uint8_t *p = (const uint8_t *)(uintptr_t)c.eip;
             fprintf(stderr, "%08x: %02x %02x %02x %02x %02x %02x  eax=%08x esp=%08x\n", c.eip, p[0],p[1],p[2],p[3],p[4],p[5], c.r[EAX], c.r[ESP]); }
         x86_step(&c);
+        if (prof && (c.icount % 211) == 0) prof_add(c.eip);
         if (mxt_frames != last_frames) {          /* a new frame was presented: update scripted keys, maybe save a picture */
             last_frames = mxt_frames;
             memset(mxt_keys, 0, 256);
@@ -71,13 +101,15 @@ int main(int argc, char **argv) {
                 if (mxt_frames >= keys[k].frame && mxt_frames < keys[k].frame + keys[k].hold) mxt_keys[keys[k].scan] = 0x80;
             if (every && mxt_frames % every == 0 && dumped < 40) {
                 char p[128]; snprintf(p, sizeof p, "generated/f_%04u.bmp", mxt_frames);
-                if (mxt_dump_primary(p) == 0) { dumped++; fprintf(stderr, "[run] saved %s\n", p); }
+                if (mxt_dump_primary(p) == 0) { dumped++; fprintf(stderr, "[run] saved %s hash=%08x\n", p, mxt_primary_hash()); }
             }
         }
     }
     printf("stopped after %llu instructions, %u frames presented\n", (unsigned long long)c.icount, mxt_frames);
+    printf("final picture hash=%08x\n", mxt_primary_hash());
     if (dump) printf("frame dump to %s: %s\n", dump, mxt_dump_primary(dump) == 0 ? "ok" : "failed (no primary surface yet?)");
     printf("reason: %s\n", c.stopped ? c.stop_reason : "instruction limit reached");
+    if (prof) prof_report();
     printf("eip=%08x eax=%08x ecx=%08x edx=%08x ebx=%08x\n", c.eip, c.r[EAX], c.r[ECX], c.r[EDX], c.r[EBX]);
     printf("esp=%08x ebp=%08x esi=%08x edi=%08x\n", c.r[ESP], c.r[EBP], c.r[ESI], c.r[EDI]);
     return 0;
