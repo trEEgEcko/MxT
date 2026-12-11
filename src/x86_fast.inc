@@ -63,6 +63,7 @@ static inline int cond_l(x86_cpu *c, int cc) {
 }
 
 static void h_slow(x86_cpu *c, const dins *d) { c->eip = d->imm; c->icount--; x86_step(c); }
+static void h_fpu(x86_cpu *c, const dins *d) { if (c->lop) fl_flush(c); c->eip = d->imm; fpu(c, d->cc, d->imm - 1); c->eip = d->next; }
 
 /* ---- ALU handlers: rr (reg,reg) rm (reg,mem) mr (mem,reg) ri (reg,imm) mi (mem,imm) ---- */
 #define DEF_ALU(NAME, OP, STORE) \
@@ -313,6 +314,7 @@ static dins *decode(uint32_t eip) {
             else d->fn = isreg ? h_movsx16_r : h_movsx16_m;
         }
         break; }
+case 0xd8: case 0xd9: case 0xda: case 0xdb: case 0xdc: case 0xdd: case 0xde: case 0xdf: { n = pm(p, d, &regf, &isreg, &rm); d->imm = (uint32_t)(uintptr_t)p; d->cc = opc; p += n; d->fn = h_fpu; break; }
     default: break;
     }
 done:
