@@ -11,13 +11,16 @@ enum { F_CF = 0x1, F_PF = 0x4, F_AF = 0x10, F_ZF = 0x40, F_SF = 0x80,
        F_DF = 0x400, F_OF = 0x800 };
 
 typedef struct x86_cpu {
-    uint32_t r[8];
+    uint32_t r[10];            /* r[8] stays 0 ("no register" in addressing), r[9] scratch */
     uint32_t eip, eflags, fs_base;
     /* x87 FPU (stack registers kept as double) */
     double st[8];
     int fp_top;
     uint16_t fcw, fsw;
     uint64_t icount;
+    /* lazy flags (fast path): lop==0 means eflags is up to date */
+    uint32_t lop, la, lb, lres, lcf;
+    int yield;                 /* set by an API handler to make x86_run() return */
     int stopped;               /* nonzero = stop requested */
     char stop_reason[160];
     /* decode state for the instruction being run */
@@ -28,7 +31,10 @@ typedef int (*x86_hle_fn)(x86_cpu *c, uint32_t index); /* return 0 = continue */
 extern x86_hle_fn x86_hle;
 
 void x86_stop(x86_cpu *c, const char *fmt, ...);
-int  x86_step(x86_cpu *c);                    /* 0 = ok, nonzero = stopped */
+int  x86_step(x86_cpu *c);
+void x86_run(x86_cpu *c, uint64_t budget);   /* fast path: runs up to `budget` instructions */
+void x86_flush_flags(x86_cpu *c);
+void x86_icache_invalidate(uint32_t addr, uint32_t len);   /* call if game code was modified */                    /* 0 = ok, nonzero = stopped */
 uint32_t x86_pop32(x86_cpu *c);
 void x86_push32(x86_cpu *c, uint32_t v);
 #endif

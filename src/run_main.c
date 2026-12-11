@@ -1,6 +1,7 @@
 /* mxt_run: load the game exe and run it in the interpreter.
- * usage: mxt_run GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan_hex:hold]... [-p] [-v]
+ * usage: mxt_run GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan_hex:hold]... [-p] [-v] [-s]
  *   -v   deterministic clock (derived from the instruction count) so two runs give identical pictures
+ *   -s   use only the plain reference interpreter (no pre-decoded fast path)
  *   -p   profile: print the hottest code addresses at the end
  *   -t   print every API call        -f N  stop after N frames
  *   -d   save the last frame (BMP)   -e N  also save a BMP every N frames into generated/f_NNNN.bmp
@@ -46,7 +47,7 @@ typedef struct { uint32_t frame, scan, hold; } keyev_t;
 
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s GAME.EXE [max_instr] [-t] [-f frames] [-d out.bmp] [-e N] [-k frame:scan:hold]\n", argv[0]); return 2; }
-    uint64_t maxi = 50000000ull; int prof = 0, vclock = 0; uint32_t maxframes = 0, every = 0; const char *dump = 0;
+    uint64_t maxi = 50000000ull; int prof = 0, vclock = 0, slowpath = 0; uint32_t maxframes = 0, every = 0; const char *dump = 0;
     keyev_t keys[64]; int nkeys = 0;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "-f") && i + 1 < argc) maxframes = (uint32_t)strtoul(argv[++i], 0, 0);
@@ -61,6 +62,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-i")) itrace = 1;
         else if (!strcmp(argv[i], "-p")) prof = 1;
         else if (!strcmp(argv[i], "-v")) vclock = 1;
+        else if (!strcmp(argv[i], "-s")) slowpath = 1;
         else maxi = strtoull(argv[i], 0, 0);
     }
     mxt_pe_info in;
@@ -90,9 +92,17 @@ int main(int argc, char **argv) {
     if (vclock) mxt_vclock_icount = &c.icount;
     uint32_t last_frames = 0xFFFFFFFFu; int dumped = 0;
     while (!c.stopped && c.icount < maxi && !(maxframes && mxt_frames >= maxframes)) {
-        if (itrace && c.eip < HLE_BASE) { const uint8_t *p = (const uint8_t *)(uintptr_t)c.eip;
-            fprintf(stderr, "%08x: %02x %02x %02x %02x %02x %02x  eax=%08x esp=%08x\n", c.eip, p[0],p[1],p[2],p[3],p[4],p[5], c.r[EAX], c.r[ESP]); }
-        x86_step(&c);
+        if (itrace) {                                   /* slow, one instruction at a time, with a trace line */
+            if (c.eip < HLE_BASE) { const uint8_t *p = (const uint8_t *)(uintptr_t)c.eip;
+                fprintf(stderr, "%08x: %02x %02x %02x %02x %02x %02x  eax=%08x esp=%08x\n", c.eip, p[0],p[1],p[2],p[3],p[4],p[5], c.r[EAX], c.r[ESP]); }
+            x86_step(&c);
+        } else if (slowpath) {
+            x86_step(&c);
+        } else {                                        /* fast path: pre-decoded instructions, in chunks */
+            uint64_t chunk = prof ? 211 : 4096;
+            if (chunk > maxi - c.icount) chunk = maxi - c.icount;
+            x86_run(&c, chunk);
+        }
         if (prof && (c.icount % 211) == 0) prof_add(c.eip);
         if (mxt_frames != last_frames) {          /* a new frame was presented: update scripted keys, maybe save a picture */
             last_frames = mxt_frames;

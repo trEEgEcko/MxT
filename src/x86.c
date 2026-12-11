@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 
 x86_hle_fn x86_hle;
 
@@ -86,9 +87,9 @@ static uint32_t alu(x86_cpu *c, int op, uint32_t a, uint32_t b, int sz) {
         setf(c, F_OF, (a ^ b) & (a ^ res) & msb);
         setf(c, F_AF, (a ^ b ^ res) & 0x10);
         break; }
-    case 1: res = a | b; setf(c, F_CF, 0); setf(c, F_OF, 0); break;
-    case 4: res = a & b; setf(c, F_CF, 0); setf(c, F_OF, 0); break;
-    default: res = a ^ b; setf(c, F_CF, 0); setf(c, F_OF, 0); break; /* 6 xor */
+    case 1: res = a | b; setf(c, F_CF, 0); setf(c, F_OF, 0); setf(c, F_AF, 0); break;
+    case 4: res = a & b; setf(c, F_CF, 0); setf(c, F_OF, 0); setf(c, F_AF, 0); break;
+    default: res = a ^ b; setf(c, F_CF, 0); setf(c, F_OF, 0); setf(c, F_AF, 0); break; /* 6 xor */
     }
     szp(c, res, sz);
     return res;
@@ -104,6 +105,43 @@ static int cond(x86_cpu *c, int cc) {
     }
     return (cc & 1) ? !r : r;
 }
+
+/* ---- lazy flags: the fast path only records the last result; flags are built when somebody reads them ---- */
+enum { L_FLAGS = 0, L_ADD, L_ADC, L_SUB, L_SBB, L_LOGIC, L_INC, L_DEC };
+static inline uint32_t f_cf(const x86_cpu *c) {
+    switch (c->lop) {
+    case L_FLAGS: return c->eflags & F_CF;
+    case L_ADD: return c->lres < c->la;
+    case L_ADC: return c->lcf ? c->lres <= c->la : c->lres < c->la;
+    case L_SUB: return c->la < c->lb;
+    case L_SBB: return c->lcf ? c->la <= c->lb : c->la < c->lb;
+    case L_INC: case L_DEC: return c->lcf;
+    default: return 0;
+    }
+}
+static inline uint32_t f_of(const x86_cpu *c) {
+    switch (c->lop) {
+    case L_FLAGS: return !!(c->eflags & F_OF);
+    case L_ADD: case L_ADC: return ((c->la ^ c->lres) & (c->lb ^ c->lres)) >> 31;
+    case L_SUB: case L_SBB: return ((c->la ^ c->lb) & (c->la ^ c->lres)) >> 31;
+    case L_INC: return c->lres == 0x80000000u;
+    case L_DEC: return c->lres == 0x7fffffffu;
+    default: return 0;
+    }
+}
+static void fl_flush(x86_cpu *c) {
+    if (!c->lop) return;
+    uint32_t f = c->eflags & ~(F_CF | F_PF | F_AF | F_ZF | F_SF | F_OF), r = c->lres;
+    if (f_cf(c)) f |= F_CF;
+    if (f_of(c)) f |= F_OF;
+    if (c->lop != L_LOGIC && (((c->la ^ c->lb ^ r) >> 4) & 1)) f |= F_AF;
+    if (!r) f |= F_ZF;
+    if (r >> 31) f |= F_SF;
+    if (!__builtin_parity(r & 0xff)) f |= F_PF;
+    c->eflags = f; c->lop = L_FLAGS;
+}
+void x86_flush_flags(x86_cpu *c) { fl_flush(c); }
+
 static uint32_t sext(uint32_t v, int sz) { return sz == 1 ? (uint32_t)(int32_t)(int8_t)v : sz == 2 ? (uint32_t)(int32_t)(int16_t)v : v; }
 
 static uint32_t shiftop(x86_cpu *c, int op, uint32_t v, uint32_t cnt, int sz) {
@@ -438,6 +476,7 @@ static void fpu(x86_cpu *c, uint8_t opc, uint32_t start) {
 
 int x86_step(x86_cpu *c) {
     if (c->stopped) return 1;
+    if (c->lop) fl_flush(c);
     if (c->eip >= HLE_BASE) {
         if (!x86_hle) { x86_stop(c, "jump into API space %08x but no handler", c->eip); return 1; }
         int rc = x86_hle(c, (c->eip - HLE_BASE) / 4);
@@ -608,3 +647,5 @@ int x86_step(x86_cpu *c) {
     }
     return c->stopped;
 }
+
+#include "x86_fast.inc"

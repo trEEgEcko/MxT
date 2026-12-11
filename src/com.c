@@ -207,14 +207,14 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
             fill_desc(arg(c, 2), s);
             wr32(arg(c, 2) + 36, s->buf + y0 * s->pitch + x0 * (s->bpp / 8)); RET(0);
         }
-        if (IS("Unlock")) { if (s->primary) mxt_frames++; RET(0); }
+        if (IS("Unlock")) { if (s->primary) mxt_frames++; c->yield = 1; RET(0); }
         if (IS("GetSurfaceDesc")) { fill_desc(arg(c, 1), s); RET(0); }
         if (IS("GetPixelFormat")) { fill_pixfmt(arg(c, 1), s->bpp); RET(0); }
         if (IS("GetCaps")) { wr32(arg(c, 1), s->caps); RET(0); }
         if (IS("GetAttachedSurface")) { if (s->back) { wr32(arg(c, 2), surfs[s->back].obj); RET(0); } RET(0x8876021Au); }
         if (IS("Flip")) {
             if (s->back) { surf_t *b = &surfs[s->back]; memcpy((void *)(uintptr_t)s->buf, (void *)(uintptr_t)b->buf, s->pitch * s->h); }
-            mxt_frames++; RET(0);
+            mxt_frames++; c->yield = 1; RET(0);
         }
         if (IS("Blt")) {
             surf_t *src = arg(c, 2) ? &surfs[rd32(arg(c, 2) + 12)] : 0; uint32_t flags = arg(c, 4), fx = arg(c, 5);
