@@ -24,6 +24,7 @@ extern uint8_t mxt_mouse_btn[4];   /* DirectInput mouse buttons (index 0 = left)
 void mxt_mouse_push(int dx, int dy);  /* queue one relative mouse move (handed to the game on its next poll) */
 extern uint8_t mxt_keys[256];   /* DirectInput keyboard state: 0x80 = key down (index = DIK scancode) */
 int mxt_dump_primary(const char *path);   /* write the current screen as a .bmp; 0 = ok */   /* number of frames the game has presented */
+int mxt_strip_probe(uint32_t x0, int clear);   /* wide builds: sampled count of non-zero pixels right of x0 (optionally clears them) */
 int mxt_get_frame_argb(uint32_t *out, uint32_t *w, uint32_t *h);   /* current screen as 0xAARRGGBB pixels (for a host window); 0 = ok */
 void mxt_set_game_dir(const char *dir);   /* folder holding the user's game files */
 #endif

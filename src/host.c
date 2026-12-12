@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <time.h>
 
 #define STACK_BASE 0x00200000u
 #define STACK_SIZE 0x00100000u
@@ -17,7 +20,8 @@ static pthread_t th;
 static volatile int running, want_stop, started;
 static char stop_text[200];
 static char exe[1024];
-static volatile int racing;                      /* 1 while the 3D race is on screen (guess from the texture-mapper load) */
+static volatile int racing;                      /* 1 while the 3D race is on screen (wide builds: the race fills columns right of 640; else a guess from the texture-mapper load) */
+static int strip_hold;
 static int race_hits, race_score;
 static pthread_mutex_t fmu = PTHREAD_MUTEX_INITIALIZER;
 #define MAXPIX (1024 * 768)
@@ -54,19 +58,27 @@ static void *game_thread(void *arg) {
         if (mxt_frames != last) {                 /* a new frame: take a snapshot for the UI thread */
             last = mxt_frames;
             if (race_hits > 20) { if (race_score < 20) race_score++; } else if (race_score > 0) race_score--;
+            int old_racing = racing, strip_nb = -1;
             race_hits = 0; racing = race_score >= 3;
             static uint32_t tmp[MAXPIX]; uint32_t w, h;
             if (mxt_get_frame_argb(tmp, &w, &h) == 0 && w > 0 && h > 0 && w * h <= MAXPIX) {
                 pthread_mutex_lock(&fmu); memcpy(shot, tmp, (size_t)w * h * 4); shot_w = w; shot_h = h; shot_n = mxt_frames; pthread_mutex_unlock(&fmu);
-                if (w >= 800) {   /* wide build: menus only use the left 640 columns, the race fills the whole width */
-                    int nb = 0;
-                    for (uint32_t y = 0; y < h; y += 8) for (uint32_t x = 680; x < w; x += 8) if (tmp[y * w + x] & 0xFFFFFFu) nb++;
-                    racing = nb >= 40;
+                if (w >= 800) {   /* wide build: menus only use the left 640 columns, the race fills the whole width.
+                                   * Probe those right-hand columns, then clear them: the race redraws them every frame, stale pixels never come back. */
+                    strip_nb = mxt_strip_probe(640, 1);
+                    if (strip_nb >= 40) strip_hold = 30; else if (strip_hold > 0) strip_hold--;
+                    racing = strip_hold > 0;
                 }
             }
+            if (racing != old_racing) fprintf(stderr, "[host] frame %u: racing %d -> %d (strip=%d, mapper score=%d)\n", mxt_frames, old_racing, racing, strip_nb, race_score);
+            { static struct timespec t0; static uint32_t f0; struct timespec t1; clock_gettime(CLOCK_MONOTONIC, &t1);
+              if (!t0.tv_sec) { t0 = t1; f0 = mxt_frames; }
+              double dt = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9;
+              if (dt >= 5.0) { fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb); t0 = t1; f0 = mxt_frames; } }
         }
     }
     snprintf(stop_text, sizeof stop_text, "%s", c.stopped ? c.stop_reason : "stopped by host");
+    fprintf(stderr, "[host] game stopped: %s (eip=%08x)\n", stop_text, c.eip);
 done:
     running = 0;
     return 0;
@@ -75,6 +87,15 @@ done:
 int mxt_host_start(const char *exe_path) {
     if (started) return -1;                       /* the loader maps at fixed addresses: one game per process */
     snprintf(exe, sizeof exe, "%s", exe_path);
+    {   /* everything the game/loader prints to stderr goes to mxt_log.txt next to the exe (the old one is kept as mxt_log_prev.txt) */
+        char dir[1024], lp[1100], pp[1100]; snprintf(dir, sizeof dir, "%s", exe_path);
+        char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
+        snprintf(lp, sizeof lp, "%s/mxt_log.txt", dir); snprintf(pp, sizeof pp, "%s/mxt_log_prev.txt", dir);
+        rename(lp, pp);
+        int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) { dup2(fd, 2); close(fd); }
+        fprintf(stderr, "[host] start %s\n", exe_path);
+    }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
     return 0;

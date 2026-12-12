@@ -42,7 +42,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String DIR = Environment.getExternalStorageDirectory() + "/Download/Manx_TT_Super_Bike/";
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
-    static final String[] WIDE = { "MANXTT_hplus_1056x480.EXE", "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
+    static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
+    static final String VERSION = "v24";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -59,6 +60,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         // menus: just ESC and ENTER (everything else is the mouse)
         new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.16f, 1.16f, 0x01, 0, 2),
         new Btn("ENTER", null, 1, 0, 0.56f, 1.80f, 1.14f, 1.14f, 0x1c, 0, 2),
+        new Btn("LOG",   null, 0, 0, 0.32f, 0.30f, 1.16f, 0.80f, -1,   0, 2),   // share the log (scan -1 = not a key)
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
@@ -164,7 +166,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         int W = sv.getWidth(), H = sv.getHeight();
         for (int i = BTNS.length - 1; i >= 0; i--) {
             if (visible(BTNS[i], racing) && rectOf(BTNS[i], W, H).contains(x, y)) {
-                owner.put(pid, i); down[i] = true; dirty = true; nativeKey(BTNS[i].scan, true); return;
+                owner.put(pid, i); down[i] = true; dirty = true;
+                if (BTNS[i].scan < 0) shareLog(); else nativeKey(BTNS[i].scan, true);
+                return;
             }
         }
         owner.put(pid, -1);
@@ -174,6 +178,33 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     void release(int pid) {
         int i = owner.get(pid, -2); owner.delete(pid);
         if (i >= 0) { down[i] = false; dirty = true; nativeKey(BTNS[i].scan, false); }
+    }
+
+    // ---- share the log: the last part of mxt_log.txt (written by the native side next to the exe) as plain text ----
+    void shareLog() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("Manx TT ").append(VERSION).append(" | ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+              .append(" | Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+            if (msg != null && !msg.isEmpty()) sb.append("app message: ").append(msg).append('\n');
+            String st = started ? nativeStopped() : null;
+            if (st != null) sb.append("game stopped: ").append(st).append('\n');
+            File f = new File(DIR + "mxt_log.txt");
+            if (f.exists()) {
+                long len = f.length(), max = 60000;
+                try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+                    r.seek(Math.max(0, len - max));
+                    byte[] b = new byte[(int) Math.min(len, max)];
+                    r.readFully(b);
+                    sb.append("---- mxt_log.txt (last ").append(b.length).append(" bytes) ----\n").append(new String(b, "UTF-8"));
+                }
+            } else sb.append("(no mxt_log.txt yet)\n");
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, "Manx TT log " + VERSION);
+            i.putExtra(Intent.EXTRA_TEXT, sb.toString());
+            startActivity(Intent.createChooser(i, "Share log"));
+        } catch (Exception ex) { msg = "log share failed: " + ex; dirty = true; }
     }
 
     volatile int fw = 640, fh = 480;   // size of the game's current picture

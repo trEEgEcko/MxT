@@ -340,6 +340,21 @@ uint32_t mxt_primary_hash(void) {
     return h;
 }
 
+/* ---- wide builds: the 640x480 menus never touch the columns right of x0, only the race does.
+ * Count (sampled, palette index != 0) pixels there, then optionally clear them so stale race pixels cannot be mistaken for a race. ---- */
+int mxt_strip_probe(uint32_t x0, int clear) {
+    if (!primary_id) return 0;
+    surf_t *s = &surfs[primary_id];
+    if (s->bpp != 8 || s->w <= x0) return 0;
+    int nb = 0;
+    for (uint32_t y = 0; y < s->h; y++) {
+        uint8_t *row = (uint8_t *)(uintptr_t)(s->buf + y * s->pitch);
+        if ((y & 7) == 0) for (uint32_t x = x0; x < s->w; x += 8) if (row[x]) nb++;
+        if (clear) memset(row + x0, 0, s->w - x0);
+    }
+    return nb;
+}
+
 /* ---- for a host window: convert the primary surface to 32-bit pixels (0xAARRGGBB, A = 255) ----
  * out must hold w*h uint32_t (the game is 640x480). Returns 0 = ok, -1 = no picture yet. */
 int mxt_get_frame_argb(uint32_t *out, uint32_t *w_out, uint32_t *h_out) {
