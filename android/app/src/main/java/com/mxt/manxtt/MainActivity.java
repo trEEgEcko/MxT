@@ -67,8 +67,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
         new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
         new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
-        new Btn("ENTER", null,     1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 6, 1),   // start = Enter
-        new Btn("ESC",   null,     1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 6, 1),   // coin = Esc (pause / back)
+        new Btn("ENTER", null,     1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 0, 1),   // start = Enter
+        new Btn("ESC",   null,     1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 0, 1),   // coin = Esc (pause / back)
     };
     static final String[] ART = { "btn_left", "btn_right", "pedal_brake", "pedal_gas", "btn_start", "btn_coin" };
     final HashMap<String, Bitmap> art = new HashMap<>();

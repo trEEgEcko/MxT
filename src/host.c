@@ -58,6 +58,11 @@ static void *game_thread(void *arg) {
             static uint32_t tmp[MAXPIX]; uint32_t w, h;
             if (mxt_get_frame_argb(tmp, &w, &h) == 0 && w > 0 && h > 0 && w * h <= MAXPIX) {
                 pthread_mutex_lock(&fmu); memcpy(shot, tmp, (size_t)w * h * 4); shot_w = w; shot_h = h; shot_n = mxt_frames; pthread_mutex_unlock(&fmu);
+                if (w >= 800) {   /* wide build: menus only use the left 640 columns, the race fills the whole width */
+                    int nb = 0;
+                    for (uint32_t y = 0; y < h; y += 8) for (uint32_t x = 680; x < w; x += 8) if (tmp[y * w + x] & 0xFFFFFFu) nb++;
+                    racing = nb >= 40;
+                }
             }
         }
     }
