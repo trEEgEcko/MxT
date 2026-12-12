@@ -139,7 +139,7 @@ static void blit(surf_t *d, int32_t dx0, int32_t dy0, int32_t dx1, int32_t dy1, 
 }
 
 /* ---- EnumDisplayModes: report a handful of ordinary modes to the game's callback ---- */
-static const uint32_t modes[][3] = {{960,432,8},{960,432,16},{640,480,8},{640,480,16},{640,480,32},{800,600,8},{800,600,16},{800,600,32},{1024,768,8},{1024,768,16}};
+static const uint32_t modes[][3] = {{1056,480,8},{1056,480,16},{1024,480,8},{1024,480,16},{960,432,8},{960,432,16},{640,480,8},{640,480,16},{640,480,32},{800,600,8},{800,600,16},{800,600,32},{1024,768,8},{1024,768,16}};
 static uint32_t enum_desc;
 static int enum_next(x86_cpu *c, uint32_t state, uint32_t result) {
     uint32_t th = arg(c, 0), cb = arg(c, 4), ctx = arg(c, 3); (void)th;

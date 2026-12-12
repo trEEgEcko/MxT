@@ -41,7 +41,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // Game folder on the phone (the user's own files, never in the APK).
     static final String DIR = Environment.getExternalStorageDirectory() + "/Download/Manx_TT_Super_Bike/";
     static final String EXE = DIR + "MANXTT.EXE";
-    static final String EXE_WIDE = DIR + "MANXTT_hplus_960x432.EXE";   // optional widescreen build: used first if present
+    // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
+    static final String[] WIDE = { "MANXTT_hplus_1056x480.EXE", "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -66,8 +67,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
         new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
         new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
-        new Btn("", "btn_start",   1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 6, 1),   // start = Enter
-        new Btn("", "btn_coin",    1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 6, 1),   // coin = Esc (pause / back)
+        new Btn("ENTER", null,     1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 6, 1),   // start = Enter
+        new Btn("ESC",   null,     1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 6, 1),   // coin = Esc (pause / back)
     };
     static final String[] ART = { "btn_left", "btn_right", "pedal_brake", "pedal_gas", "btn_start", "btn_coin" };
     final HashMap<String, Bitmap> art = new HashMap<>();
@@ -138,7 +139,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
             return;
         }
-        String exe = new File(EXE_WIDE).exists() ? EXE_WIDE : EXE;
+        String exe = EXE;
+        for (String w : WIDE) if (new File(DIR + w).exists()) { exe = DIR + w; break; }
         if (!new File(exe).exists()) { msg = "Not found: " + exe; return; }
         int rc = nativeStart(exe);
         started = rc == 0;
@@ -175,11 +177,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     volatile int fw = 640, fh = 480;   // size of the game's current picture
+    volatile int vw = 640, vh = 480;   // size of the part of it that is shown on screen
 
     void mouseTap(float tx, float ty) {
         if (tx < ix0 || tx >= ix0 + iw) return;                      // tapped on the black side
-        int gx = Math.max(0, Math.min(fw - 1, (int) ((tx - ix0) * fw / iw)));
-        int gy = Math.max(0, Math.min(fh - 1, (int) (ty * fh / sv.getHeight())));
+        int gx = Math.max(0, Math.min(vw - 1, (int) ((tx - ix0) * vw / iw)));
+        int gy = Math.max(0, Math.min(vh - 1, (int) (ty * vh / sv.getHeight())));
         nativeMouseMove(gx, gy);
         hd.postDelayed(() -> nativeMouseButton(0, true), 150);   // let the game see the move first
         hd.postDelayed(() -> nativeMouseButton(0, false), 400);
@@ -247,10 +250,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Canvas c = h.lockCanvas();
             if (c == null) continue;
             c.drawColor(Color.BLACK);
-            {   // picture fills the whole screen (stretched, like the arcade port); buttons are drawn on top
+            {   // wide race: the whole (already 20:9) picture fills the screen; menus and 4:3 builds: 640x480 part, 4:3, centred
                 int W = c.getWidth(), H = c.getHeight();
-                ix0 = 0; iw = W;
-                if (n != 0) c.drawBitmap(bmp, null, new Rect(0, 0, W, H), fp);
+                boolean wide = r && fw * 10 > fh * 17;
+                if (wide) {
+                    ix0 = 0; iw = W; vw = fw; vh = fh;
+                    if (n != 0) c.drawBitmap(bmp, null, new Rect(0, 0, W, H), fp);
+                } else {
+                    int sw = Math.min(640, fw), sh = Math.min(480, fh);
+                    int dw = H * 4 / 3, x0 = (W - dw) / 2;
+                    ix0 = x0; iw = dw; vw = sw; vh = sh;
+                    if (n != 0) c.drawBitmap(bmp, new Rect(0, 0, sw, sh), new Rect(x0, 0, x0 + dw, H), fp);
+                }
             }
             drawButtons(c, fill, line, txt, pic, r);
             String t = stop != null ? "Stopped: " + stop : msg;
