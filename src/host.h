@@ -12,4 +12,8 @@ int  mxt_host_running(char *reason, int reason_len);
 uint32_t mxt_host_frame(uint32_t *out);
 /* Keyboard from the UI: scan = DirectInput scancode (Enter 1c, Esc 01, Z 2c, ...). */
 void mxt_host_key(int scan, int down);
+/* Virtual mouse from the UI. x,y = position in game pixels (0..639, 0..479). Each call first slams the cursor
+ * to the top-left corner and then moves it to x,y, so it can never drift. button 0 = left. */
+void mxt_host_mouse_move(int x, int y);
+void mxt_host_mouse_button(int button, int down);
 #endif

@@ -8,6 +8,17 @@
 
 uint32_t mxt_frames;
 uint8_t mxt_keys[256];
+/* virtual mouse: the host pushes relative moves (one is handed out per poll), buttons are plain flags */
+uint8_t mxt_mouse_btn[4];
+static int mq_dx[64], mq_dy[64]; static unsigned mq_w, mq_r;
+void mxt_mouse_push(int dx, int dy) {
+    unsigned w = mq_w; if (w - __atomic_load_n(&mq_r, __ATOMIC_ACQUIRE) >= 64) return;
+    mq_dx[w & 63] = dx; mq_dy[w & 63] = dy; __atomic_store_n(&mq_w, w + 1, __ATOMIC_RELEASE);
+}
+static int mouse_pop(int *dx, int *dy) {
+    unsigned r = mq_r; if (r == __atomic_load_n(&mq_w, __ATOMIC_ACQUIRE)) return 0;
+    *dx = mq_dx[r & 63]; *dy = mq_dy[r & 63]; __atomic_store_n(&mq_r, r + 1, __ATOMIC_RELEASE); return 1;
+}
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
 static void wr32(uint32_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
@@ -257,6 +268,8 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         if (IS("GetDeviceState")) {
             uint32_t n = arg(c, 1); memset((void *)(uintptr_t)arg(c, 2), 0, n);
             if (id == 1 && n == 256) memcpy((void *)(uintptr_t)arg(c, 2), mxt_keys, 256);
+            if (id == 2 && n >= 12) { uint32_t p = arg(c, 2); int dx = 0, dy = 0; mouse_pop(&dx, &dy); wr32(p, (uint32_t)dx); wr32(p + 4, (uint32_t)dy);
+                for (uint32_t i = 0; i < 4 && 12 + i < n; i++) ((uint8_t *)(uintptr_t)p)[12 + i] = mxt_mouse_btn[i] ? 0x80 : 0; }
             RET(0); }
         if (IS("GetDeviceData")) { if (arg(c, 2)) wr32(arg(c, 2), 0); RET(0); }
         if (IS("GetCapabilities")) { uint32_t p = arg(c, 1); uint32_t sz = rd32(p); if (sz && sz <= 128) { memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz); wr32(p + 4, 1); } RET(0); }

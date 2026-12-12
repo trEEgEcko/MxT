@@ -31,3 +31,10 @@ JNIEXPORT jstring JNICALL Java_com_mxt_manxtt_MainActivity_nativeStopped(JNIEnv 
     if (mxt_host_running(r, sizeof r)) return 0;
     return (*env)->NewStringUTF(env, r);
 }
+
+JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeMouseMove(JNIEnv *env, jobject o, jint x, jint y) {
+    mxt_host_mouse_move(x, y);
+}
+JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeMouseButton(JNIEnv *env, jobject o, jint b, jboolean down) {
+    mxt_host_mouse_button(b, down);
+}

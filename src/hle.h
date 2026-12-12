@@ -20,6 +20,8 @@ int mxt_call_guest(x86_cpu *c, uint32_t fn, int nargs, const uint32_t *args, mxt
 extern uint32_t mxt_frames;
 extern const uint64_t *mxt_vclock_icount;   /* if set, the game clock is derived from this instruction counter (deterministic runs) */
 uint32_t mxt_primary_hash(void);          /* FNV-1a hash of the visible picture (pixels + palette) */
+extern uint8_t mxt_mouse_btn[4];   /* DirectInput mouse buttons (index 0 = left) */
+void mxt_mouse_push(int dx, int dy);  /* queue one relative mouse move (handed to the game on its next poll) */
 extern uint8_t mxt_keys[256];   /* DirectInput keyboard state: 0x80 = key down (index = DIK scancode) */
 int mxt_dump_primary(const char *path);   /* write the current screen as a .bmp; 0 = ok */   /* number of frames the game has presented */
 int mxt_get_frame_argb(uint32_t *out, uint32_t *w, uint32_t *h);   /* current screen as 0xAARRGGBB pixels (for a host window); 0 = ok */
