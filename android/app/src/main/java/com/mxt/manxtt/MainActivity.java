@@ -61,8 +61,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
         new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 1),   // gear up
         new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 1),   // gear down
-        new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2d, 6, 1),   // brake (X)
-        new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2c, 6, 1),   // throttle (Z)
+        new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
+        new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
         new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
         new Btn("", "btn_start",   1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 6, 1),   // start = Enter
         new Btn("", "btn_coin",    1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 6, 1),   // coin = Esc (pause / back)
@@ -235,11 +235,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Canvas c = h.lockCanvas();
             if (c == null) continue;
             c.drawColor(Color.BLACK);
-            {   // full height, correct 4:3, pushed against the camera-notch side so the picture covers the notch area
-                int W = c.getWidth(), H = c.getHeight(), dw = H * 4 / 3;
-                int a = align, x0 = a < 0 ? 0 : a > 0 ? W - dw : (W - dw) / 2;
-                ix0 = x0; iw = dw;
-                if (n != 0) c.drawBitmap(bmp, null, new Rect(x0, 0, x0 + dw, H), fp);
+            {   // picture fills the whole screen (stretched, like the arcade port); buttons are drawn on top
+                int W = c.getWidth(), H = c.getHeight();
+                ix0 = 0; iw = W;
+                if (n != 0) c.drawBitmap(bmp, null, new Rect(0, 0, W, H), fp);
             }
             drawButtons(c, fill, line, txt, pic, r);
             String t = stop != null ? "Stopped: " + stop : msg;
