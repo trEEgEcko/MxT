@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.SparseIntArray;
+import android.view.DisplayCutout;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -85,7 +86,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     final Handler hd = new Handler(Looper.getMainLooper());
     volatile boolean surfaceOk, alive = true;
     volatile boolean started;
-    volatile int sw = 1, sh = 1;      // size of the drawing surface (the picture is stretched over all of it)
+    volatile int align;               // which side the camera notch is on: -1 left, 1 right, 0 none (the picture is pushed to that side)
+    volatile int ix0, iw = 1;         // where the 4:3 picture sits on screen
     String msg = "";
 
     @Override protected void onCreate(Bundle b) {
@@ -100,6 +102,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         load("btn_view");
         sv = new SurfaceView(this);
         sv.getHolder().addCallback(this);
+        sv.setOnApplyWindowInsetsListener((v, ins) -> {
+            if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout dc = ins.getDisplayCutout();
+                align = dc == null ? 0 : dc.getSafeInsetLeft() > 0 ? -1 : dc.getSafeInsetRight() > 0 ? 1 : 0;
+                dirty = true;
+            }
+            return ins;
+        });
         setContentView(sv);
         goFullscreen();
         new Thread(this::loop, "present").start();
@@ -162,7 +172,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     void mouseTap(float tx, float ty) {
-        int gx = Math.max(0, Math.min(639, (int) (tx * 640f / sv.getWidth())));
+        if (tx < ix0 || tx >= ix0 + iw) return;                      // tapped on the black side
+        int gx = Math.max(0, Math.min(639, (int) ((tx - ix0) * 640f / iw)));
         int gy = Math.max(0, Math.min(479, (int) (ty * 480f / sv.getHeight())));
         nativeMouseMove(gx, gy);
         hd.postDelayed(() -> nativeMouseButton(0, true), 150);   // let the game see the move first
@@ -224,7 +235,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Canvas c = h.lockCanvas();
             if (c == null) continue;
             c.drawColor(Color.BLACK);
-            if (n != 0) c.drawBitmap(bmp, null, new Rect(0, 0, c.getWidth(), c.getHeight()), fp);   // fullscreen (stretched)
+            {   // full height, correct 4:3, pushed against the camera-notch side so the picture covers the notch area
+                int W = c.getWidth(), H = c.getHeight(), dw = H * 4 / 3;
+                int a = align, x0 = a < 0 ? 0 : a > 0 ? W - dw : (W - dw) / 2;
+                ix0 = x0; iw = dw;
+                if (n != 0) c.drawBitmap(bmp, null, new Rect(x0, 0, x0 + dw, H), fp);
+            }
             drawButtons(c, fill, line, txt, pic, r);
             String t = stop != null ? "Stopped: " + stop : msg;
             if (!t.isEmpty()) c.drawText(t, 20, 60, tp);
