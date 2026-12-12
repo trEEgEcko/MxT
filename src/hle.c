@@ -351,6 +351,7 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("GetMenu") || IS("IsMenu")) { ret(c, 1, 0); return 0; }
     if (IS("LoadMenuA")) { ret(c, 2, H()); return 0; }
     if (IS("PostQuitMessage")) { ret(c, 1, 0); return 0; }
+    if (IS("DestroyWindow")) { ret(c, 1, 1); return 0; }
     if (IS("MessageBoxA")) { fprintf(stderr, "[MessageBox] %s | %s\n", (char *)(uintptr_t)arg(c, 2), (char *)(uintptr_t)arg(c, 1));
         static const uint32_t answer[6] = {1, 1, 3, 2, 7, 2};     /* OK, OKCANCEL, ABORT, CANCEL, NO, CANCEL: never "retry" */
         ret(c, 4, answer[(arg(c, 3) & 0xF) % 6]); return 0; }

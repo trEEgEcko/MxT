@@ -17,6 +17,8 @@ static pthread_t th;
 static volatile int running, want_stop, started;
 static char stop_text[200];
 static char exe[1024];
+static volatile int racing;                      /* 1 while the 3D race is on screen (guess from the texture-mapper load) */
+static int race_hits, race_score;
 static pthread_mutex_t fmu = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t shot[640 * 480], shot_n;
 
@@ -47,8 +49,11 @@ static void *game_thread(void *arg) {
     uint32_t last = 0xFFFFFFFFu;
     while (!c.stopped && !want_stop) {
         x86_run(&c, 4096);
+        { uint32_t e = c.eip; if (e >= 0x46c8acu && e < 0x46d000u) race_hits++; }   /* texture mapper: only the race uses it */
         if (mxt_frames != last) {                 /* a new frame: take a snapshot for the UI thread */
             last = mxt_frames;
+            if (race_hits > 20) { if (race_score < 20) race_score++; } else if (race_score > 0) race_score--;
+            race_hits = 0; racing = race_score >= 3;
             static uint32_t tmp[640 * 480]; uint32_t w, h;
             if (mxt_get_frame_argb(tmp, &w, &h) == 0 && w == 640 && h == 480) {
                 pthread_mutex_lock(&fmu); memcpy(shot, tmp, sizeof shot); shot_n = mxt_frames; pthread_mutex_unlock(&fmu);
@@ -78,3 +83,4 @@ uint32_t mxt_host_frame(uint32_t *out) {
 void mxt_host_key(int scan, int down) { if (scan >= 0 && scan < 256) mxt_keys[scan] = down ? 0x80 : 0; }
 void mxt_host_mouse_move(int x, int y) { mxt_mouse_push(-2000, -2000); mxt_mouse_push(x, y); }
 void mxt_host_mouse_button(int b, int down) { if (b >= 0 && b < 4) mxt_mouse_btn[b] = down ? 1 : 0; }
+int mxt_host_racing(void) { return racing; }

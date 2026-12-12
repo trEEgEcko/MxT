@@ -3,6 +3,7 @@ package com.mxt.manxtt;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -20,7 +21,11 @@ import android.util.SparseIntArray;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowManager;
 import java.io.File;
+import java.io.InputStream;
+import java.util.HashMap;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static { System.loadLibrary("mxt"); }
@@ -30,33 +35,44 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native String nativeStopped();
     native void nativeMouseMove(int x, int y);
     native void nativeMouseButton(int b, boolean down);
+    native boolean nativeRacing();
 
     // Game folder on the phone (the user's own files, never in the APK).
     static final String EXE = Environment.getExternalStorageDirectory() + "/Download/Manx_TT_Super_Bike/MANXTT.EXE";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
-    // shape: 0 = rounded box + label, 1 = circle + label, 2..5 = arrow up/down/left/right
+    // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
+    // mode: 0 = always, 1 = only while racing, 2 = only in menus
     static final class Btn {
-        final String label; final int ax, ay; final float ox, oy, w, h; final int scan, shape;
-        Btn(String label, int ax, int ay, float ox, float oy, float w, float h, int scan, int shape) {
-            this.label = label; this.ax = ax; this.ay = ay; this.ox = ox; this.oy = oy; this.w = w; this.h = h; this.scan = scan; this.shape = shape;
+        final String label, art; final int ax, ay, scan, shape, mode; final float ox, oy, w, h;
+        Btn(String label, String art, int ax, int ay, float ox, float oy, float w, float h, int scan, int shape, int mode) {
+            this.label = label; this.art = art; this.ax = ax; this.ay = ay; this.ox = ox; this.oy = oy; this.w = w; this.h = h;
+            this.scan = scan; this.shape = shape; this.mode = mode;
         }
     }
     // ax: 0 = offset from left edge, 1 = from right edge.  ay: 0 = from top, 1 = from bottom.  (offset to the near edge)
     static final Btn[] BTNS = {
-        new Btn("ESC",   1, 0, 0.32f, 0.30f, 1.16f, 1.16f, 0x01, 0),
-        new Btn("ENTER", 1, 0, 0.56f, 3.66f, 1.14f, 1.14f, 0x1c, 0),
-        new Btn("C",     1, 0, 0.56f, 5.20f, 1.15f, 1.15f, 0x2e, 0),   // change view
-        new Btn("X",     1, 1, 2.82f, 0.16f, 2.37f, 2.37f, 0x2d, 1),   // brake
-        new Btn("Z",     1, 1, 0.16f, 0.16f, 2.37f, 2.37f, 0x2c, 1),   // throttle
-        new Btn("",      0, 1, 1.85f, 3.20f, 1.16f, 1.16f, 0xc8, 2),   // gear up
-        new Btn("",      0, 1, 3.43f, 3.20f, 1.16f, 1.16f, 0xd0, 3),   // gear down
-        new Btn("",      0, 1, 0.50f, 0.54f, 2.47f, 2.47f, 0xcb, 4),   // tilt left
-        new Btn("",      0, 1, 3.40f, 0.54f, 2.47f, 2.47f, 0xcd, 5),   // tilt right
+        // menus: just ESC and ENTER (everything else is the mouse)
+        new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.16f, 1.16f, 0x01, 0, 2),
+        new Btn("ENTER", null, 1, 0, 0.56f, 1.80f, 1.14f, 1.14f, 0x1c, 0, 2),
+        // race: Racing_UI art
+        new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
+        new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
+        new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 1),   // gear up
+        new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 1),   // gear down
+        new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2d, 6, 1),   // brake (X)
+        new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2c, 6, 1),   // throttle (Z)
+        new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
+        new Btn("", "btn_start",   1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 6, 1),   // start = Enter
+        new Btn("", "btn_coin",    1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 6, 1),   // coin = Esc (pause / back)
     };
+    static final String[] ART = { "btn_left", "btn_right", "pedal_brake", "pedal_gas", "btn_start", "btn_coin" };
+    final HashMap<String, Bitmap> art = new HashMap<>();
     final boolean[] down = new boolean[BTNS.length];
     final SparseIntArray owner = new SparseIntArray();   // finger id -> button index, -1 = game area (mouse)
-    volatile boolean dirty = true;
+    volatile boolean dirty = true, racing;
+
+    static boolean visible(Btn b, boolean race) { return b.mode == 0 || (b.mode == 1 && race) || (b.mode == 2 && !race); }
 
     static RectF rectOf(Btn b, int W, int H) {
         float u = H / 10f;
@@ -69,16 +85,37 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     final Handler hd = new Handler(Looper.getMainLooper());
     volatile boolean surfaceOk, alive = true;
     volatile boolean started;
-    volatile float gs, gx0, gy0;      // where the 640x480 picture sits on screen
+    volatile int sw = 1, sh = 1;      // size of the drawing surface (the picture is stretched over all of it)
     String msg = "";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        for (String n : ART) { load(n + "_idle"); load(n + "_pressed"); }
+        load("btn_view");
         sv = new SurfaceView(this);
         sv.getHolder().addCallback(this);
         setContentView(sv);
+        goFullscreen();
         new Thread(this::loop, "present").start();
     }
+
+    void load(String n) {
+        try (InputStream is = getAssets().open("ui/" + n + ".png")) { art.put(n, BitmapFactory.decodeStream(is)); } catch (Exception e) { }
+    }
+
+    @SuppressWarnings("deprecation")
+    void goFullscreen() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) goFullscreen(); }
 
     @Override protected void onResume() { super.onResume(); tryStart(); }
 
@@ -111,12 +148,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     void press(int pid, float x, float y) {
         int W = sv.getWidth(), H = sv.getHeight();
         for (int i = BTNS.length - 1; i >= 0; i--) {
-            if (rectOf(BTNS[i], W, H).contains(x, y)) {
+            if (visible(BTNS[i], racing) && rectOf(BTNS[i], W, H).contains(x, y)) {
                 owner.put(pid, i); down[i] = true; dirty = true; nativeKey(BTNS[i].scan, true); return;
             }
         }
         owner.put(pid, -1);
-        mouseTap(x, y);
+        if (!racing) mouseTap(x, y);
     }
 
     void release(int pid) {
@@ -125,24 +162,30 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     void mouseTap(float tx, float ty) {
-        if (gs <= 0) return;
-        int gx = Math.max(0, Math.min(639, (int) ((tx - gx0) / gs)));
-        int gy = Math.max(0, Math.min(479, (int) ((ty - gy0) / gs)));
+        int gx = Math.max(0, Math.min(639, (int) (tx * 640f / sv.getWidth())));
+        int gy = Math.max(0, Math.min(479, (int) (ty * 480f / sv.getHeight())));
         nativeMouseMove(gx, gy);
         hd.postDelayed(() -> nativeMouseButton(0, true), 150);   // let the game see the move first
         hd.postDelayed(() -> nativeMouseButton(0, false), 400);
     }
 
     // ---- drawing ----
-    void drawButtons(Canvas c, Paint fill, Paint line, Paint txt) {
+    void drawButtons(Canvas c, Paint fill, Paint line, Paint txt, Paint pic, boolean race) {
         int W = c.getWidth(), H = c.getHeight();
         for (int i = 0; i < BTNS.length; i++) {
-            Btn b = BTNS[i]; RectF r = rectOf(b, W, H);
+            Btn b = BTNS[i];
+            if (!visible(b, race)) continue;
+            RectF r = rectOf(b, W, H);
+            if (b.shape == 6) {
+                Bitmap bm = art.get(b.art + (down[i] ? "_pressed" : "_idle"));
+                if (bm == null) bm = art.get(b.art);
+                if (bm != null) { pic.setAlpha(down[i] && !art.containsKey(b.art + "_pressed") ? 110 : 215); c.drawBitmap(bm, null, r, pic); }
+                continue;
+            }
             fill.setColor(down[i] ? 0x66FFFFFF : 0x22000000);
             float rad = r.width() * 0.12f;
-            if (b.shape == 1) { c.drawCircle(r.centerX(), r.centerY(), r.width() / 2, fill); c.drawCircle(r.centerX(), r.centerY(), r.width() / 2, line); }
-            else { c.drawRoundRect(r, rad, rad, fill); c.drawRoundRect(r, rad, rad, line); }
-            if (b.shape <= 1) {
+            c.drawRoundRect(r, rad, rad, fill); c.drawRoundRect(r, rad, rad, line);
+            if (b.shape == 0) {
                 txt.setTextSize(b.label.length() > 1 ? r.height() * 0.30f : r.height() * 0.55f);
                 c.drawText(b.label, r.centerX(), r.centerY() + txt.getTextSize() * 0.35f, txt);
             } else {
@@ -161,6 +204,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         Bitmap bmp = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
         Paint tp = new Paint(); tp.setColor(Color.WHITE); tp.setTextSize(36);
         Paint fp = new Paint(); fp.setFilterBitmap(false);
+        Paint pic = new Paint(); pic.setFilterBitmap(true);
         Paint fill = new Paint(); fill.setStyle(Paint.Style.FILL);
         Paint line = new Paint(); line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(4); line.setColor(0x99FFFFFF); line.setAntiAlias(true);
         Paint txt = new Paint(); txt.setColor(0x99FFFFFF); txt.setTextAlign(Paint.Align.CENTER); txt.setAntiAlias(true);
@@ -169,6 +213,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             try { Thread.sleep(8); } catch (InterruptedException x) { return; }
             if (!surfaceOk) continue;
             String stop = started ? nativeStopped() : null;
+            if (stop != null && stop.startsWith("ExitProcess")) { hd.post(this::finish); return; }   // the game quit by itself
+            boolean r = started && nativeRacing();
+            if (r != racing) { racing = r; dirty = true; }
             long n = started ? nativeFrame(px) : 0;
             if (n == last && stop == null && started && !dirty) continue;
             last = n; dirty = false;
@@ -177,15 +224,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Canvas c = h.lockCanvas();
             if (c == null) continue;
             c.drawColor(Color.BLACK);
-            if (n != 0) {
-                int W = c.getWidth(), H = c.getHeight();
-                float s = Math.min(W / 640f, H / 480f);
-                int dw = (int) (640 * s), dh = (int) (480 * s);
-                int x0 = (W - dw) / 2, y0 = (H - dh) / 2;
-                gs = s; gx0 = x0; gy0 = y0;
-                c.drawBitmap(bmp, null, new Rect(x0, y0, x0 + dw, y0 + dh), fp);
-            }
-            drawButtons(c, fill, line, txt);
+            if (n != 0) c.drawBitmap(bmp, null, new Rect(0, 0, c.getWidth(), c.getHeight()), fp);   // fullscreen (stretched)
+            drawButtons(c, fill, line, txt, pic, r);
             String t = stop != null ? "Stopped: " + stop : msg;
             if (!t.isEmpty()) c.drawText(t, 20, 60, tp);
             h.unlockCanvasAndPost(c);

@@ -16,4 +16,6 @@ void mxt_host_key(int scan, int down);
  * to the top-left corner and then moves it to x,y, so it can never drift. button 0 = left. */
 void mxt_host_mouse_move(int x, int y);
 void mxt_host_mouse_button(int button, int down);
+/* 1 while a race is on screen (so the UI can show pedals) */
+int mxt_host_racing(void);
 #endif

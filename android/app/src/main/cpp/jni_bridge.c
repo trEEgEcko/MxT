@@ -38,3 +38,7 @@ JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeMouseMove(JNIEnv *
 JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeMouseButton(JNIEnv *env, jobject o, jint b, jboolean down) {
     mxt_host_mouse_button(b, down);
 }
+
+JNIEXPORT jboolean JNICALL Java_com_mxt_manxtt_MainActivity_nativeRacing(JNIEnv *env, jobject o) {
+    return mxt_host_racing() ? JNI_TRUE : JNI_FALSE;
+}
