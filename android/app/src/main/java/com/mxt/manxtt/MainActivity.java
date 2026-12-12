@@ -43,7 +43,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v26";
+    static final String VERSION = "v28";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -58,8 +58,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // ax: 0 = offset from left edge, 1 = from right edge.  ay: 0 = from top, 1 = from bottom.  (offset to the near edge)
     static final Btn[] BTNS = {
         // menus: just ESC and ENTER (everything else is the mouse)
-        new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.16f, 1.16f, 0x01, 0, 2),
-        new Btn("ENTER", null, 1, 0, 0.56f, 1.80f, 1.14f, 1.14f, 0x1c, 0, 2),
+        new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.50f, 1.00f, 0x01, 0, 2),
+        new Btn("ENTER", null, 1, 0, 0.32f, 1.55f, 1.50f, 1.00f, 0x1c, 0, 2),
         new Btn("LOG",   null, 0, 0, 0.32f, 0.30f, 1.16f, 0.80f, -1,   0, 2),   // share the log (scan -1 = not a key)
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
@@ -69,8 +69,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
         new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
         new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
-        new Btn("ENTER", null,     1, 0, 0.40f, 1.90f, 2.00f, 1.00f, 0x1c, 0, 1),   // start = Enter
-        new Btn("ESC",   null,     1, 0, 0.40f, 3.10f, 2.00f, 1.00f, 0x01, 0, 1),   // coin = Esc (pause / back)
+        new Btn("ENTER", null,     1, 0, 0.40f, 1.90f, 1.50f, 1.00f, 0x1c, 0, 1),   // start = Enter
+        new Btn("ESC",   null,     1, 0, 0.40f, 3.10f, 1.50f, 1.00f, 0x01, 0, 1),   // coin = Esc (pause / back)
     };
     static final String[] ART = { "btn_left", "btn_right", "pedal_brake", "pedal_gas", "btn_start", "btn_coin" };
     final HashMap<String, Bitmap> art = new HashMap<>();
@@ -237,6 +237,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             c.drawRoundRect(r, rad, rad, fill); c.drawRoundRect(r, rad, rad, line);
             if (b.shape == 0) {
                 txt.setTextSize(b.label.length() > 1 ? r.height() * 0.30f : r.height() * 0.55f);
+                while (txt.measureText(b.label) > r.width() * 0.82f && txt.getTextSize() > 8) txt.setTextSize(txt.getTextSize() * 0.92f);
                 c.drawText(b.label, r.centerX(), r.centerY() + txt.getTextSize() * 0.35f, txt);
             } else {
                 float s = Math.min(r.width(), r.height()) * 0.30f, cx = r.centerX(), cy = r.centerY();

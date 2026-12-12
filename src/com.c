@@ -7,6 +7,8 @@
 #include <stdlib.h>
 
 uint32_t mxt_frames;
+uint32_t mxt_st_blt, mxt_st_lock, mxt_st_flip;   /* per-5s call counters, printed by the host fps line */
+uint32_t mxt_disp_bpp_now(void);
 uint8_t mxt_keys[256];
 /* virtual mouse: the host pushes relative moves (one is handed out per poll), buttons are plain flags */
 uint8_t mxt_mouse_btn[4];
@@ -214,6 +216,7 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
     if (kind == K_SURF) {
         surf_t *s = &surfs[id];
         if (IS("Lock")) {
+            mxt_st_lock++;
             int32_t x0, y0, x1, y1; rect_get(arg(c, 1), s, &x0, &y0, &x1, &y1);
             fill_desc(arg(c, 2), s);
             wr32(arg(c, 2) + 36, s->buf + y0 * s->pitch + x0 * (s->bpp / 8)); RET(0);
@@ -224,10 +227,12 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         if (IS("GetCaps")) { wr32(arg(c, 1), s->caps); RET(0); }
         if (IS("GetAttachedSurface")) { if (s->back) { wr32(arg(c, 2), surfs[s->back].obj); RET(0); } RET(0x8876021Au); }
         if (IS("Flip")) {
+            mxt_st_flip++;
             if (s->back) { surf_t *b = &surfs[s->back]; memcpy((void *)(uintptr_t)s->buf, (void *)(uintptr_t)b->buf, s->pitch * s->h); }
             mxt_frames++; c->yield = 1; RET(0);
         }
         if (IS("Blt")) {
+            mxt_st_blt++;
             surf_t *src = arg(c, 2) ? &surfs[rd32(arg(c, 2) + 12)] : 0; uint32_t flags = arg(c, 4), fx = arg(c, 5);
             int32_t dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1;
             if (!rect_get(arg(c, 1), s, &dx0, &dy0, &dx1, &dy1)) RET(0);
@@ -362,6 +367,7 @@ int mxt_strip_probe(uint32_t x0, int clear) {
 
 /* ---- for a host window: convert the primary surface to 32-bit pixels (0xAARRGGBB, A = 255) ----
  * out must hold w*h uint32_t (the game is 640x480). Returns 0 = ok, -1 = no picture yet. */
+uint32_t mxt_disp_bpp_now(void) { return disp_bpp; }
 int mxt_get_frame_argb(uint32_t *out, uint32_t *w_out, uint32_t *h_out) {
     if (!primary_id) return -1;
     surf_t *s = &surfs[primary_id]; pal_t *p = &pals[s->pal];

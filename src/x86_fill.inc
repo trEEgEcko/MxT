@@ -44,7 +44,7 @@ static void h_bcpy(x86_cpu *c, const dins *d) {
     if (n && n < 0x4000000u) {
         uint32_t src = rd(c->r[EBP] - 0x14, 4), dst = rd(c->r[EBP] - 0x18, 4);
         uint8_t *s = (uint8_t *)(uintptr_t)src, *t = (uint8_t *)(uintptr_t)dst;
-        if (dst > src && dst - src < n) { for (uint32_t i = 0; i < n; i++) t[i] = s[i]; }   /* overlap: forward byte semantics */
+        if (src < dst + n && dst < src + n) { for (uint32_t i = 0; i < n; i++) t[i] = s[i]; }   /* any overlap: exact forward byte semantics (memcpy is not safe there) */
         else memcpy(t, s, n);
         wr(c->r[EBP] - 0x14, 4, src + n); wr(c->r[EBP] - 0x18, 4, dst + n); wr(c->r[EBP] - 0x1c, 4, 0);
         c->icount += 10 * (uint64_t)n;

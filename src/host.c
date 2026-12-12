@@ -66,7 +66,20 @@ static void *game_thread(void *arg) {
                 if (w >= 800) {   /* wide build: menus only use the left 640 columns, the race fills the whole width.
                                    * Probe those right-hand columns, then clear them: the race redraws them every frame, stale pixels never come back. */
                     strip_nb = mxt_strip_probe(640, 1);
-                    if (strip_nb >= 1500) strip_hold = 20; else if (strip_hold > 0) strip_hold--;   /* a race fills (nearly) all ~2900 sampled points; stray pixels do not */
+                    {   /* entering the race needs a SUSTAINED full strip (>=3 frames and >=120 ms): one-frame spikes in menus must not flip the layout */
+                        struct timespec tn; clock_gettime(CLOCK_MONOTONIC, &tn); double now = tn.tv_sec + tn.tv_nsec / 1e9;
+                        static int run, peak, spikes; static double run_t0;
+                        if (strip_nb >= 1500) {
+                            if (!run) { run_t0 = now; peak = 0; }
+                            run++; if (strip_nb > peak) peak = strip_nb;
+                            if (strip_hold > 0 || (run >= 3 && now - run_t0 >= 0.12)) strip_hold = 20;
+                        } else {
+                            if (run && strip_hold == 0 && spikes < 40) { spikes++; fprintf(stderr, "[host] frame %u: strip spike ignored (%d frames, peak %d)\n", mxt_frames, run, peak); }
+                            run = 0;
+                            if (strip_hold > 0) strip_hold -= (strip_nb == 0 ? 5 : 1);
+                            if (strip_hold < 0) strip_hold = 0;
+                        }
+                    }   /* a race fills (nearly) all ~2900 sampled points; stray pixels do not */
                     racing = strip_hold > 0;
                 }
             }
@@ -74,7 +87,7 @@ static void *game_thread(void *arg) {
             { static struct timespec t0; static uint32_t f0; struct timespec t1; clock_gettime(CLOCK_MONOTONIC, &t1);
               if (!t0.tv_sec) { t0 = t1; f0 = mxt_frames; }
               double dt = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9;
-              if (dt >= 5.0) { fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb); t0 = t1; f0 = mxt_frames; } }
+              if (dt >= 5.0) { fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d, bpp=%u, blt=%u lock=%u flip=%u\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb, mxt_disp_bpp_now(), mxt_st_blt, mxt_st_lock, mxt_st_flip); mxt_st_blt = mxt_st_lock = mxt_st_flip = 0; t0 = t1; f0 = mxt_frames; } }
         }
     }
     snprintf(stop_text, sizeof stop_text, "%s", c.stopped ? c.stop_reason : "stopped by host");
