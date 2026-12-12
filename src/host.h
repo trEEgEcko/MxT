@@ -7,8 +7,8 @@ int  mxt_host_start(const char *exe_path);
 void mxt_host_stop(void);
 /* 1 while the game thread is alive; reason (may be NULL) gets the stop text after it ended. */
 int  mxt_host_running(char *reason, int reason_len);
-/* Copy the current picture (640x480 ARGB) into out (needs 640*480 uint32_t).
- * Returns the frame counter, or 0 if there is no picture yet. */
+/* Copy the current picture into out: out[0]=width, out[1]=height, then width*height ARGB pixels.
+ * out needs 2 + 1024*768 uint32_t. Returns the frame counter, or 0 if there is no picture yet. */
 uint32_t mxt_host_frame(uint32_t *out);
 /* Keyboard from the UI: scan = DirectInput scancode (Enter 1c, Esc 01, Z 2c, ...). */
 void mxt_host_key(int scan, int down);

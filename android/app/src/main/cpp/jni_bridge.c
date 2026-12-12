@@ -13,11 +13,11 @@ JNIEXPORT jint JNICALL Java_com_mxt_manxtt_MainActivity_nativeStart(JNIEnv *env,
     return rc;
 }
 
-/* returns the frame counter (0 = no picture yet); fills out[640*480] with ARGB pixels */
+/* returns the frame counter (0 = no picture yet); out[0]=w, out[1]=h, then w*h ARGB pixels */
 JNIEXPORT jlong JNICALL Java_com_mxt_manxtt_MainActivity_nativeFrame(JNIEnv *env, jobject o, jintArray out) {
-    static uint32_t buf[640 * 480];
+    static uint32_t buf[2 + 1024 * 768];
     uint32_t n = mxt_host_frame(buf);
-    if (n) (*env)->SetIntArrayRegion(env, out, 0, 640 * 480, (const jint *)buf);
+    if (n) (*env)->SetIntArrayRegion(env, out, 0, 2 + buf[0] * buf[1], (const jint *)buf);
     return (jlong)n;
 }
 

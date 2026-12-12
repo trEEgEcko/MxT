@@ -20,7 +20,8 @@ static char exe[1024];
 static volatile int racing;                      /* 1 while the 3D race is on screen (guess from the texture-mapper load) */
 static int race_hits, race_score;
 static pthread_mutex_t fmu = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t shot[640 * 480], shot_n;
+#define MAXPIX (1024 * 768)
+static uint32_t shot[MAXPIX], shot_n, shot_w = 640, shot_h = 480;
 
 static void *game_thread(void *arg) {
     (void)arg;
@@ -54,9 +55,9 @@ static void *game_thread(void *arg) {
             last = mxt_frames;
             if (race_hits > 20) { if (race_score < 20) race_score++; } else if (race_score > 0) race_score--;
             race_hits = 0; racing = race_score >= 3;
-            static uint32_t tmp[640 * 480]; uint32_t w, h;
-            if (mxt_get_frame_argb(tmp, &w, &h) == 0 && w == 640 && h == 480) {
-                pthread_mutex_lock(&fmu); memcpy(shot, tmp, sizeof shot); shot_n = mxt_frames; pthread_mutex_unlock(&fmu);
+            static uint32_t tmp[MAXPIX]; uint32_t w, h;
+            if (mxt_get_frame_argb(tmp, &w, &h) == 0 && w > 0 && h > 0 && w * h <= MAXPIX) {
+                pthread_mutex_lock(&fmu); memcpy(shot, tmp, (size_t)w * h * 4); shot_w = w; shot_h = h; shot_n = mxt_frames; pthread_mutex_unlock(&fmu);
             }
         }
     }
@@ -77,7 +78,7 @@ void mxt_host_stop(void) { want_stop = 1; }
 int mxt_host_running(char *reason, int n) { if (reason && n > 0) snprintf(reason, n, "%s", stop_text); return running; }
 uint32_t mxt_host_frame(uint32_t *out) {
     uint32_t n;
-    pthread_mutex_lock(&fmu); n = shot_n; if (n) memcpy(out, shot, sizeof shot); pthread_mutex_unlock(&fmu);
+    pthread_mutex_lock(&fmu); n = shot_n; if (n) { out[0] = shot_w; out[1] = shot_h; memcpy(out + 2, shot, (size_t)shot_w * shot_h * 4); } pthread_mutex_unlock(&fmu);
     return n;
 }
 void mxt_host_key(int scan, int down) { if (scan >= 0 && scan < 256) mxt_keys[scan] = down ? 0x80 : 0; }

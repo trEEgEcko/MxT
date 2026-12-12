@@ -39,7 +39,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native boolean nativeRacing();
 
     // Game folder on the phone (the user's own files, never in the APK).
-    static final String EXE = Environment.getExternalStorageDirectory() + "/Download/Manx_TT_Super_Bike/MANXTT.EXE";
+    static final String DIR = Environment.getExternalStorageDirectory() + "/Download/Manx_TT_Super_Bike/";
+    static final String EXE = DIR + "MANXTT.EXE";
+    static final String EXE_WIDE = DIR + "MANXTT_hplus_960x432.EXE";   // optional widescreen build: used first if present
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -136,8 +138,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
             return;
         }
-        if (!new File(EXE).exists()) { msg = "Not found: " + EXE; return; }
-        int rc = nativeStart(EXE);
+        String exe = new File(EXE_WIDE).exists() ? EXE_WIDE : EXE;
+        if (!new File(exe).exists()) { msg = "Not found: " + exe; return; }
+        int rc = nativeStart(exe);
         started = rc == 0;
         msg = started ? "" : "start failed rc=" + rc;
     }
@@ -171,10 +174,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (i >= 0) { down[i] = false; dirty = true; nativeKey(BTNS[i].scan, false); }
     }
 
+    volatile int fw = 640, fh = 480;   // size of the game's current picture
+
     void mouseTap(float tx, float ty) {
         if (tx < ix0 || tx >= ix0 + iw) return;                      // tapped on the black side
-        int gx = Math.max(0, Math.min(639, (int) ((tx - ix0) * 640f / iw)));
-        int gy = Math.max(0, Math.min(479, (int) (ty * 480f / sv.getHeight())));
+        int gx = Math.max(0, Math.min(fw - 1, (int) ((tx - ix0) * fw / iw)));
+        int gy = Math.max(0, Math.min(fh - 1, (int) (ty * fh / sv.getHeight())));
         nativeMouseMove(gx, gy);
         hd.postDelayed(() -> nativeMouseButton(0, true), 150);   // let the game see the move first
         hd.postDelayed(() -> nativeMouseButton(0, false), 400);
@@ -211,7 +216,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     void loop() {
-        int[] px = new int[640 * 480];
+        int[] px = new int[2 + 1024 * 768];
         Bitmap bmp = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
         Paint tp = new Paint(); tp.setColor(Color.WHITE); tp.setTextSize(36);
         Paint fp = new Paint(); fp.setFilterBitmap(false);
@@ -230,7 +235,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             long n = started ? nativeFrame(px) : 0;
             if (n == last && stop == null && started && !dirty) continue;
             last = n; dirty = false;
-            if (n != 0) bmp.setPixels(px, 0, 640, 0, 0, 640, 480);
+            if (n != 0) {
+                int pw = px[0], ph = px[1];
+                if (pw > 0 && ph > 0 && pw * ph <= 1024 * 768) {
+                    if (pw != bmp.getWidth() || ph != bmp.getHeight()) bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
+                    bmp.setPixels(px, 2, pw, 0, 0, pw, ph);
+                    fw = pw; fh = ph;
+                }
+            }
             SurfaceHolder h = sv.getHolder();
             Canvas c = h.lockCanvas();
             if (c == null) continue;
