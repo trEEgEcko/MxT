@@ -66,7 +66,7 @@ static void *game_thread(void *arg) {
                 if (w >= 800) {   /* wide build: menus only use the left 640 columns, the race fills the whole width.
                                    * Probe those right-hand columns, then clear them: the race redraws them every frame, stale pixels never come back. */
                     strip_nb = mxt_strip_probe(640, 1);
-                    if (strip_nb >= 40) strip_hold = 30; else if (strip_hold > 0) strip_hold--;
+                    if (strip_nb >= 1500) strip_hold = 20; else if (strip_hold > 0) strip_hold--;   /* a race fills (nearly) all ~2900 sampled points; stray pixels do not */
                     racing = strip_hold > 0;
                 }
             }

@@ -347,11 +347,16 @@ int mxt_strip_probe(uint32_t x0, int clear) {
     surf_t *s = &surfs[primary_id];
     if (s->bpp != 8 || s->w <= x0) return 0;
     int nb = 0;
-    for (uint32_t y = 0; y < s->h; y++) {
-        uint8_t *row = (uint8_t *)(uintptr_t)(s->buf + y * s->pitch);
-        if ((y & 7) == 0) for (uint32_t x = x0; x < s->w; x += 8) if (row[x]) nb++;
-        if (clear) memset(row + x0, 0, s->w - x0);
+    for (uint32_t y = 0; y < s->h; y += 8) {
+        const uint8_t *row = (const uint8_t *)(uintptr_t)(s->buf + y * s->pitch);
+        for (uint32_t x = x0; x < s->w; x += 8) if (row[x]) nb++;
     }
+    if (clear)   /* the primary AND every other screen-sized surface (the back buffer keeps the old race pixels and copies them over again) */
+        for (int i = 1; i < nsurf; i++) {
+            surf_t *t = &surfs[i];
+            if (!t->used || t->bpp != 8 || t->w != s->w || t->h != s->h) continue;
+            for (uint32_t y = 0; y < t->h; y++) memset((uint8_t *)(uintptr_t)(t->buf + y * t->pitch) + x0, 0, t->w - x0);
+        }
     return nb;
 }
 
