@@ -88,6 +88,44 @@ static void h_rowcpy(x86_cpu *c, const dins *d) {   /* 0x46b6a7: opaque rows, re
     c->icount += 8 * (uint64_t)rows - 1;
     c->eip = 0x46b6c6;
 }
+
+/* native 16-pixel block of the affine texture span (race profile: ~28% of race time).  The block fetches 16 texels walking a
+ * 16.15 fixed-point position (carry of the fraction add steps the address, bit 15 of the fraction adds the row step held in esp),
+ * packs four texels per dword (first texel in the top byte) and stores the dwords at edi-4 .. edi-16.  Counts: 88 + 2 per row step. */
+static void h_span16(x86_cpu *c, const dins *d) {   /* 0x473cc2 */
+    (void)d;
+    uint32_t eax = c->r[EAX], ebx = c->r[EBX], esi = c->r[ESI], ebp = c->r[EBP], rowstep = c->r[ESP], edi = c->r[EDI], ecx = 0;
+    uint32_t steps = 0;
+    for (int g = 0; g < 4; g++) {
+        uint8_t px[4];
+        for (int i = 0; i < 4; i++) {
+            uint64_t sum = (uint64_t)eax + ebp; eax = (uint32_t)sum; ebx = ebx + esi + (uint32_t)(sum >> 32);
+            if (eax & 0x8000u) { eax &= 0xffff7fffu; ebx += rowstep; steps++; }
+            px[i] = *(uint8_t *)(uintptr_t)ebx;
+        }
+        ecx = ((uint32_t)px[0] << 24) | ((uint32_t)px[1] << 16) | ((uint32_t)px[2] << 8) | px[3];
+        wr(edi - 4 * (uint32_t)(g + 1), 4, ecx);
+    }
+    c->r[EAX] = eax; c->r[EBX] = ebx; c->r[ECX] = ecx;
+    c->icount += 88 + 2 * (uint64_t)steps - 1;
+    c->eip = 0x473e1a;
+}
+
+/* native skip of empty slots in the object table scan (race profile: ~13%).  14 instructions per empty slot. */
+static hfn orig_scan;
+static void h_scan(x86_cpu *c, const dins *d) {   /* 0x457f31 */
+    uint32_t bp = c->r[EBP], off = rd(bp - 0x20, 4), cnt = rd(bp - 0x24, 4), base = rd(c->r[EDI] + 0x70, 4);
+    uint32_t k = 0, prev = 0; int leave = 0;
+    while (!rd(base + off, 4)) {
+        prev = off; off -= 4; cnt--; k++;
+        if ((int32_t)off < 0) { leave = 1; break; }
+    }
+    if (!k) { orig_scan(c, d); return; }
+    wr(bp - 0x20, 4, off); wr(bp - 0x24, 4, cnt);
+    c->r[EAX] = prev; c->r[ESI] = 0; c->r[EDX] = off; c->r[EBX] = cnt;
+    c->icount += 14 * (uint64_t)k - 1;
+    c->eip = leave ? 0x4586cb : 0x457f31;
+}
 static void fill_hook(uint32_t eip, dins *d) {
     if (eip == 0x46b85e && d->fn == h_mov8_mr) d->fn = h_fill8;
     else if (eip == 0x46b847 && d->fn == h_mov_mr) d->fn = h_fill32;
@@ -96,4 +134,6 @@ static void fill_hook(uint32_t eip, dins *d) {
     else if (eip == 0x452903) { orig_bcpy = d->fn; d->fn = h_bcpy; }
     else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
     else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
+    else if (eip == 0x473cc2) d->fn = h_span16;
+    else if (eip == 0x457f31) { orig_scan = d->fn; d->fn = h_scan; }
 }
