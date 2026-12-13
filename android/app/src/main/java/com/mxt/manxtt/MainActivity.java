@@ -37,13 +37,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeMouseMove(int x, int y);
     native void nativeMouseButton(int b, boolean down);
     native boolean nativeRacing();
+    native void nativeProf();
 
     // Game folder on the phone (the user's own files, never in the APK).
     static final String DIR = Environment.getExternalStorageDirectory() + "/Download/Manx_TT_Super_Bike/";
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v32";
+    static final String VERSION = "v33";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -61,6 +62,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.50f, 1.00f, 0x01, 0, 2),
         new Btn("ENTER", null, 1, 0, 0.32f, 1.55f, 1.50f, 1.00f, 0x1c, 0, 2),
         new Btn("LOG",   null, 0, 0, 0.32f, 0.30f, 1.16f, 0.80f, -1,   0, 2),   // share the log (scan -1 = not a key)
+        new Btn("PROF",  null, 0, 0, 0.20f, 5.80f, 1.30f, 0.80f, -2,   0, 0),   // 12 s profile into the log (scan -2), menus and race
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
@@ -167,7 +169,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         for (int i = BTNS.length - 1; i >= 0; i--) {
             if (visible(BTNS[i], racing) && rectOf(BTNS[i], W, H).contains(x, y)) {
                 owner.put(pid, i); down[i] = true; dirty = true;
-                if (BTNS[i].scan < 0) shareLog(); else nativeKey(BTNS[i].scan, true);
+                if (BTNS[i].scan == -1) shareLog(); else if (BTNS[i].scan == -2) nativeProf(); else nativeKey(BTNS[i].scan, true);
                 return;
             }
         }
@@ -177,7 +179,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     void release(int pid) {
         int i = owner.get(pid, -2); owner.delete(pid);
-        if (i >= 0) { down[i] = false; dirty = true; nativeKey(BTNS[i].scan, false); }
+        if (i >= 0) { down[i] = false; dirty = true; if (BTNS[i].scan >= 0) nativeKey(BTNS[i].scan, false); }
     }
 
     // ---- share the log: the last part of mxt_log.txt (written by the native side next to the exe) as plain text ----

@@ -18,4 +18,6 @@ void mxt_host_mouse_move(int x, int y);
 void mxt_host_mouse_button(int button, int down);
 /* 1 while a race is on screen (so the UI can show pedals) */
 int mxt_host_racing(void);
+/* start a 12 s profile window (the PROF button) */
+void mxt_host_prof(void);
 #endif

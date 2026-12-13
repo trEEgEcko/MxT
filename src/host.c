@@ -56,6 +56,8 @@ static void apply_inmem_patches(void) {
 
 /* ---- on-demand sampling profiler: `touch mxt_prof_now` in the game folder starts a 12 s window; report goes to the log ---- */
 static char trig_path[1100];
+static volatile int prof_req;                 /* set by the PROF button */
+void mxt_host_prof(void) { prof_req = 1; }
 static uint32_t pf_addr[65536], pf_cnt[65536], pf_bucket[4096], pf_api, pf_total;
 static uint32_t pr_addr[8192], pr_cnt[8192], pr2_addr[8192], pr2_cnt[8192];
 static void pf_hist(uint32_t *ad, uint32_t *ct, uint32_t mask, uint32_t a) {
@@ -126,8 +128,15 @@ static void *game_thread(void *arg) {
     uint32_t last = 0xFFFFFFFFu;
     while (!c.stopped && !want_stop) {
         static int pf_on, pf_chk; static double pf_end;
-        if (!pf_on && (++pf_chk & 255) == 0 && access(trig_path, F_OK) == 0) {
-            unlink(trig_path); memset(pf_addr, 0, sizeof pf_addr); memset(pf_cnt, 0, sizeof pf_cnt); memset(pf_bucket, 0, sizeof pf_bucket);
+        static double race_since; static int race_done;
+        if (!pf_on && (++pf_chk & 255) == 0) {      /* every ~100 ms: auto profile 20 s into each race, or when the trigger file exists */
+            struct timespec tq; clock_gettime(CLOCK_MONOTONIC, &tq); double nowq = tq.tv_sec + tq.tv_nsec / 1e9;
+            if (racing) { if (!race_since) race_since = nowq; else if (!race_done && nowq - race_since > 20.0) { race_done = 1; prof_req = 1; fprintf(stderr, "[prof] auto: 20 s into the race\n"); } }
+            else { race_since = 0; race_done = 0; }
+            if (access(trig_path, F_OK) == 0) { unlink(trig_path); prof_req = 1; }
+        }
+        if (!pf_on && prof_req) {
+            prof_req = 0; memset(pf_addr, 0, sizeof pf_addr); memset(pf_cnt, 0, sizeof pf_cnt); memset(pf_bucket, 0, sizeof pf_bucket);
             memset(pr_addr, 0, sizeof pr_addr); memset(pr_cnt, 0, sizeof pr_cnt); memset(pr2_addr, 0, sizeof pr2_addr); memset(pr2_cnt, 0, sizeof pr2_cnt);
             pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
             fprintf(stderr, "[prof] sampling for 12 s (racing=%d)\n", racing);
