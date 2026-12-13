@@ -54,6 +54,50 @@ static void apply_inmem_patches(void) {
     apply_group("lap panel move", hud, (int)(sizeof hud / sizeof hud[0]));
 }
 
+/* ---- on-demand sampling profiler: `touch mxt_prof_now` in the game folder starts a 12 s window; report goes to the log ---- */
+static char trig_path[1100];
+static uint32_t pf_addr[65536], pf_cnt[65536], pf_bucket[4096], pf_api, pf_total;
+static uint32_t pr_addr[8192], pr_cnt[8192], pr2_addr[8192], pr2_cnt[8192];
+static void pf_hist(uint32_t *ad, uint32_t *ct, uint32_t mask, uint32_t a) {
+    uint32_t h = (a * 2654435761u) >> 16; h &= mask;
+    while (ct[h] && ad[h] != a) h = (h + 1) & mask;
+    ad[h] = a; ct[h]++;
+}
+static int pf_incode(uint32_t a) { return a >= 0x410000 && a < 0x480000; }
+static void prof_add(const x86_cpu *c) {
+    uint32_t a = c->eip; pf_total++;
+    if (a >= HLE_BASE) { pf_api++; return; }
+    if (pf_incode(a)) pf_bucket[(a - 0x410000) >> 8]++;
+    pf_hist(pf_addr, pf_cnt, 0xffff, a);
+    uint32_t bp = c->r[EBP];                       /* caller chain through the frame pointer chain */
+    if (bp >= STACK_BASE && bp + 8 < STACK_BASE + STACK_SIZE) {
+        uint32_t r1 = *(uint32_t *)(uintptr_t)(bp + 4), nb = *(uint32_t *)(uintptr_t)bp;
+        if (pf_incode(r1)) pf_hist(pr_addr, pr_cnt, 0x1fff, r1);
+        if (nb > bp && nb >= STACK_BASE && nb + 8 < STACK_BASE + STACK_SIZE) {
+            uint32_t r2 = *(uint32_t *)(uintptr_t)(nb + 4); if (pf_incode(r2)) pf_hist(pr2_addr, pr2_cnt, 0x1fff, r2);
+        }
+    }
+}
+static int pf_cmp(const void *x, const void *y) { uint64_t a = *(const uint64_t *)x, b = *(const uint64_t *)y; return a < b ? 1 : a > b ? -1 : 0; }
+static void pf_top(const char *title, uint32_t *ad, uint32_t *ct, int size, int lim) {
+    static uint64_t v[65536]; int n = 0;
+    for (int i = 0; i < size; i++) if (ct[i]) v[n++] = ((uint64_t)ct[i] << 32) | ad[i];
+    qsort(v, n, sizeof v[0], pf_cmp);
+    fprintf(stderr, "[prof] %s\n", title);
+    for (int i = 0; i < n && i < lim; i++) fprintf(stderr, "[prof]   %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / (pf_total ? pf_total : 1));
+}
+static void prof_report(void) {
+    fprintf(stderr, "[prof] === %u samples (%u in API/HLE) ===\n", pf_total, pf_api);
+    static uint64_t b[4096]; int nb = 0;
+    for (int i = 0; i < 4096; i++) if (pf_bucket[i]) b[nb++] = ((uint64_t)pf_bucket[i] << 32) | (0x410000u + i * 256);
+    qsort(b, nb, sizeof b[0], pf_cmp);
+    fprintf(stderr, "[prof] hottest 256-byte blocks\n");
+    for (int i = 0; i < nb && i < 16; i++) fprintf(stderr, "[prof]   %08x  %5.1f%%\n", (uint32_t)b[i], 100.0 * (b[i] >> 32) / (pf_total ? pf_total : 1));
+    pf_top("hottest single addresses", pf_addr, pf_cnt, 65536, 24);
+    pf_top("callers (return address, 1 level)", pr_addr, pr_cnt, 8192, 16);
+    pf_top("callers (2 levels up)", pr2_addr, pr2_cnt, 8192, 16);
+}
+
 static void *game_thread(void *arg) {
     (void)arg;
     mxt_pe_info in;
@@ -62,7 +106,7 @@ static void *game_thread(void *arg) {
     apply_inmem_patches();
     { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
-      mxt_set_game_dir(dir); }
+      mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir); }
     if (mxt_hle_init(&in)) { snprintf(stop_text, sizeof stop_text, "hle init failed"); goto done; }
     void *s = mmap((void *)(uintptr_t)STACK_BASE, STACK_SIZE, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -81,7 +125,16 @@ static void *game_thread(void *arg) {
     c.eflags = 2;
     uint32_t last = 0xFFFFFFFFu;
     while (!c.stopped && !want_stop) {
-        x86_run(&c, 4096);
+        static int pf_on, pf_chk; static double pf_end;
+        if (!pf_on && (++pf_chk & 255) == 0 && access(trig_path, F_OK) == 0) {
+            unlink(trig_path); memset(pf_addr, 0, sizeof pf_addr); memset(pf_cnt, 0, sizeof pf_cnt); memset(pf_bucket, 0, sizeof pf_bucket);
+            memset(pr_addr, 0, sizeof pr_addr); memset(pr_cnt, 0, sizeof pr_cnt); memset(pr2_addr, 0, sizeof pr2_addr); memset(pr2_cnt, 0, sizeof pr2_cnt);
+            pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
+            fprintf(stderr, "[prof] sampling for 12 s (racing=%d)\n", racing);
+        }
+        x86_run(&c, pf_on ? 211 : 4096);
+        if (pf_on) { prof_add(&c); struct timespec t1; clock_gettime(CLOCK_MONOTONIC, &t1);
+            if (t1.tv_sec + t1.tv_nsec / 1e9 >= pf_end) { prof_report(); pf_on = 0; } }
         { uint32_t e = c.eip; if (e >= 0x46c8acu && e < 0x46d000u) race_hits++; }   /* texture mapper: only the race uses it */
         if (mxt_frames != last) {                 /* a new frame: take a snapshot for the UI thread */
             last = mxt_frames;
