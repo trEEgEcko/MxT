@@ -59,11 +59,11 @@ static char trig_path[1100];
 static volatile int prof_req;                 /* set by the PROF button */
 void mxt_host_prof(void) { prof_req = 1; }
 static uint32_t pf_addr[65536], pf_cnt[65536], pf_bucket[4096], pf_api, pf_total;
-static uint32_t pr_addr[8192], pr_cnt[8192], pr2_addr[8192], pr2_cnt[8192];
+static uint32_t pr_addr[32768], pr_cnt[32768], pr2_addr[32768], pr2_cnt[32768];
 static void pf_hist(uint32_t *ad, uint32_t *ct, uint32_t mask, uint32_t a) {
     uint32_t h = (a * 2654435761u) >> 16; h &= mask;
-    while (ct[h] && ad[h] != a) h = (h + 1) & mask;
-    ad[h] = a; ct[h]++;
+    for (uint32_t tries = 0; tries <= mask; tries++, h = (h + 1) & mask)   /* bounded probe: a full table drops the sample instead of spinning forever */
+        if (!ct[h] || ad[h] == a) { ad[h] = a; ct[h]++; return; }
 }
 static int pf_incode(uint32_t a) { return a >= 0x410000 && a < 0x480000; }
 static void prof_add(const x86_cpu *c) {
@@ -74,9 +74,9 @@ static void prof_add(const x86_cpu *c) {
     uint32_t bp = c->r[EBP];                       /* caller chain through the frame pointer chain */
     if (bp >= STACK_BASE && bp + 8 < STACK_BASE + STACK_SIZE) {
         uint32_t r1 = *(uint32_t *)(uintptr_t)(bp + 4), nb = *(uint32_t *)(uintptr_t)bp;
-        if (pf_incode(r1)) pf_hist(pr_addr, pr_cnt, 0x1fff, r1);
+        if (pf_incode(r1)) pf_hist(pr_addr, pr_cnt, 0x7fff, r1);
         if (nb > bp && nb >= STACK_BASE && nb + 8 < STACK_BASE + STACK_SIZE) {
-            uint32_t r2 = *(uint32_t *)(uintptr_t)(nb + 4); if (pf_incode(r2)) pf_hist(pr2_addr, pr2_cnt, 0x1fff, r2);
+            uint32_t r2 = *(uint32_t *)(uintptr_t)(nb + 4); if (pf_incode(r2)) pf_hist(pr2_addr, pr2_cnt, 0x7fff, r2);
         }
     }
 }
@@ -96,8 +96,8 @@ static void prof_report(void) {
     fprintf(stderr, "[prof] hottest 256-byte blocks\n");
     for (int i = 0; i < nb && i < 16; i++) fprintf(stderr, "[prof]   %08x  %5.1f%%\n", (uint32_t)b[i], 100.0 * (b[i] >> 32) / (pf_total ? pf_total : 1));
     pf_top("hottest single addresses", pf_addr, pf_cnt, 65536, 24);
-    pf_top("callers (return address, 1 level)", pr_addr, pr_cnt, 8192, 16);
-    pf_top("callers (2 levels up)", pr2_addr, pr2_cnt, 8192, 16);
+    pf_top("callers (return address, 1 level)", pr_addr, pr_cnt, 32768, 16);
+    pf_top("callers (2 levels up)", pr2_addr, pr2_cnt, 32768, 16);
 }
 
 static void *game_thread(void *arg) {
