@@ -26,3 +26,6 @@ and the slow-path opcode histogram, which is what is needed to write the next na
 
 ## v37 (merge)
 v36 as above + race-hook switch: create an empty file mxt_hooks_off in the game folder to leave the texture-block and slot-scan hooks (0x473cc2, 0x457f31) off, for diagnosing crashes.
+
+## v38
+Fix: the profiler (and the crash report) range-checked guest ebp/esp with 32-bit arithmetic; ebp=0xfffffffe wrapped (bp+8 -> 6), passed the check, and the frame-pointer walk read address 2 on the HOST thread = the v35/v37 crash during the first profile window. Now 64-bit.

@@ -96,7 +96,7 @@ static void crash_handler(int sig, siginfo_t *si, void *uc) {
         snprintf(b, sizeof b, "[crash] code @%08x: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", c->last_eip, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]);
         crash_write(b);
     }
-    if (c->r[ESP] >= STACK_BASE && c->r[ESP] + 32 <= STACK_BASE + STACK_SIZE) {  /* top of the guest stack: return addresses show who called */
+    if (c->r[ESP] >= STACK_BASE && (uint64_t)c->r[ESP] + 32 <= (uint64_t)STACK_BASE + STACK_SIZE) {  /* top of the guest stack: return addresses show who called */
         const uint32_t *sp = (const uint32_t *)(uintptr_t)c->r[ESP];
         snprintf(b, sizeof b, "[crash] stack: %08x %08x %08x %08x %08x %08x %08x %08x\n", sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
         crash_write(b);
@@ -130,10 +130,10 @@ static void prof_add(const x86_cpu *c) {
     if (pf_incode(a)) pf_bucket[(a - 0x410000) >> 8]++;
     pf_hist(pf_addr, pf_cnt, 0xffff, a);
     uint32_t bp = c->r[EBP];                       /* caller chain through the frame pointer chain */
-    if (bp >= STACK_BASE && bp + 8 < STACK_BASE + STACK_SIZE) {
+    if (bp >= STACK_BASE && (uint64_t)bp + 8 < (uint64_t)STACK_BASE + STACK_SIZE) {      /* 64-bit: ebp can be 0xfffffffe, bp+8 must not wrap */
         uint32_t r1 = *(uint32_t *)(uintptr_t)(bp + 4), nb = *(uint32_t *)(uintptr_t)bp;
         if (pf_incode(r1)) pf_hist(pr_addr, pr_cnt, 0x7fff, r1);
-        if (nb > bp && nb >= STACK_BASE && nb + 8 < STACK_BASE + STACK_SIZE) {
+        if (nb > bp && nb >= STACK_BASE && (uint64_t)nb + 8 < (uint64_t)STACK_BASE + STACK_SIZE) {
             uint32_t r2 = *(uint32_t *)(uintptr_t)(nb + 4); if (pf_incode(r2)) pf_hist(pr2_addr, pr2_cnt, 0x7fff, r2);
         }
     }
@@ -284,7 +284,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v37)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v38)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
