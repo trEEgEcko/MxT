@@ -43,7 +43,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v29";
+    static final String VERSION = "v30";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -142,7 +142,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             return;
         }
         String exe = EXE;
-        for (String w : WIDE) if (new File(DIR + w).exists()) { exe = DIR + w; break; }
+        if (!new File(EXE).exists()) for (String w : WIDE) if (new File(DIR + w).exists()) { exe = DIR + w; break; }   // stock exe first: the wide patches are applied in memory
         if (!new File(exe).exists()) { msg = "Not found: " + exe; return; }
         int rc = nativeStart(exe);
         started = rc == 0;

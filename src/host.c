@@ -27,11 +27,39 @@ static pthread_mutex_t fmu = PTHREAD_MUTEX_INITIALIZER;
 #define MAXPIX (1024 * 768)
 static uint32_t shot[MAXPIX], shot_n, shot_w = 640, shot_h = 480;
 
+
+/* In-memory patches: a stock MANXTT.EXE is turned into the 1024x480 Hor+ build (and the lap panel is moved up under POSITION)
+ * right after loading, so nobody needs a modified exe. Every site is checked against the original bytes first; a group whose
+ * bytes do not match (already patched or another exe version) is skipped. */
+typedef struct { uint32_t va; uint8_t n, old[4], neu[4]; } mxt_patch;
+static int apply_group(const char *name, const mxt_patch *p, int count) {
+    for (int i = 0; i < count; i++)
+        if (memcmp((void *)(uintptr_t)p[i].va, p[i].old, p[i].n)) { fprintf(stderr, "[patch] %s skipped (bytes differ at %08x)\n", name, p[i].va); return 0; }
+    for (int i = 0; i < count; i++) memcpy((void *)(uintptr_t)p[i].va, p[i].neu, p[i].n);
+    fprintf(stderr, "[patch] %s applied (%d sites)\n", name, count);
+    return 1;
+}
+static void apply_inmem_patches(void) {
+    static const mxt_patch wide[] = {   /* mode request width 640 -> 1024 */
+        {0x411ebb, 2, {0x80,0x02}, {0x00,0x04}}, {0x411ed8, 2, {0x80,0x02}, {0x00,0x04}}, {0x412b59, 2, {0x80,0x02}, {0x00,0x04}},
+        {0x412dc0, 2, {0x80,0x02}, {0x00,0x04}}, {0x412ddd, 2, {0x80,0x02}, {0x00,0x04}},
+        /* Hor+: focal X from the height */
+        {0x44b8a6, 1, {0xb4}, {0xa0}}, {0x484988, 4, {0x08,0x21,0x04,0x3b}, {0xec,0x1f,0x30,0x3b}} };
+    static const mxt_patch hud[] = {    /* lap panel: base y 360 -> 120, rows y 328 -> 88 */
+        {0x4387d6, 2, {0x68,0x01}, {0x78,0x00}},
+        {0x438f49, 2, {0x48,0x01}, {0x58,0x00}}, {0x439039, 2, {0x48,0x01}, {0x58,0x00}}, {0x439080, 2, {0x48,0x01}, {0x58,0x00}},
+        {0x4390b0, 2, {0x48,0x01}, {0x58,0x00}}, {0x4390fb, 2, {0x48,0x01}, {0x58,0x00}}, {0x439142, 2, {0x48,0x01}, {0x58,0x00}},
+        {0x439172, 2, {0x48,0x01}, {0x58,0x00}}, {0x4391bd, 2, {0x48,0x01}, {0x58,0x00}} };
+    apply_group("wide 1024x480 + Hor+", wide, (int)(sizeof wide / sizeof wide[0]));
+    apply_group("lap panel move", hud, (int)(sizeof hud / sizeof hud[0]));
+}
+
 static void *game_thread(void *arg) {
     (void)arg;
     mxt_pe_info in;
     int rc = mxt_pe_load(exe, &in);
     if (rc) { snprintf(stop_text, sizeof stop_text, "load failed: %s", mxt_pe_strerror(rc)); goto done; }
+    apply_inmem_patches();
     { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
       mxt_set_game_dir(dir); }
