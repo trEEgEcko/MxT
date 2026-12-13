@@ -478,12 +478,14 @@ int x86_step(x86_cpu *c) {
     if (c->stopped) return 1;
     if (c->lop) fl_flush(c);
     if (c->eip >= HLE_BASE) {
+        c->last_eip = c->eip;
         if (!x86_hle) { x86_stop(c, "jump into API space %08x but no handler", c->eip); return 1; }
         int rc = x86_hle(c, (c->eip - HLE_BASE) / 4);
         c->icount++;
         return rc || c->stopped;
     }
     uint32_t start = c->eip;
+    c->last_eip = start;
     c->osz = 4; c->seg_fs = 0; c->rep = 0;
     uint8_t opc;
     for (;;) {

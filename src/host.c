@@ -5,6 +5,8 @@
 #include "x86.h"
 #include "hle.h"
 #include <pthread.h>
+#include <signal.h>
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,11 +56,67 @@ static void apply_inmem_patches(void) {
     apply_group("lap panel move", hud, (int)(sizeof hud / sizeof hud[0]));
 }
 
+
+/* ---- crash catcher ----
+ * Guest addresses are host addresses, so a bad pointer in the game (or a bug in an API handler) is a real SIGSEGV that used to kill the
+ * whole app silently. Now a fault on the game thread is written to the log (exact guest instruction, registers, recent API calls, heap
+ * use) and the game is stopped cleanly with that text as the reason. Faults on any other thread go to the previous handler untouched. */
+static sigjmp_buf crash_jb;
+static volatile sig_atomic_t crash_armed;
+static pthread_t game_tid;
+static x86_cpu *crash_cpu;
+static char crash_text[200];
+static struct sigaction old_sa[4];
+static const int crash_sigs[4] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE };
+static void crash_write(const char *s) { size_t n = strlen(s); while (n) { ssize_t w = write(2, s, n); if (w <= 0) break; s += w; n -= (size_t)w; } }
+static void crash_handler(int sig, siginfo_t *si, void *uc) {
+    if (!crash_armed || !crash_cpu || !pthread_equal(pthread_self(), game_tid)) {    /* not ours: hand it on */
+        for (int i = 0; i < 4; i++) if (crash_sigs[i] == sig) {
+            struct sigaction *o = &old_sa[i];
+            if (o->sa_flags & SA_SIGINFO) { if (o->sa_sigaction) { o->sa_sigaction(sig, si, uc); return; } }
+            else if (o->sa_handler != SIG_DFL && o->sa_handler != SIG_IGN) { o->sa_handler(sig); return; }
+            signal(sig, SIG_DFL); return;                                        /* default action: re-fault and die as before */
+        }
+        signal(sig, SIG_DFL); return;
+    }
+    crash_armed = 0;                                                             /* a second fault in here must not loop */
+    const x86_cpu *c = crash_cpu; char b[512], api[300]; uint32_t used = 0, fr = 0, tot = 0; int ns = 0, nd = 0;
+    mxt_heap_stats(&used, &fr, &tot); mxt_com_counts(&ns, &nd); mxt_hle_recent(api, sizeof api);
+    uintptr_t fa = (uintptr_t)si->si_addr;
+    snprintf(crash_text, sizeof crash_text, "CRASH sig=%d addr=%08lx at guest eip=%08x", sig, (unsigned long)fa, c->last_eip);
+    snprintf(b, sizeof b, "\n[crash] signal %d (%s) fault address %08lx%s\n[crash] guest instruction at %08x, next eip %08x, icount %llu, frame %u\n",
+             sig, sig == SIGSEGV ? "SEGV" : sig == SIGBUS ? "BUS" : sig == SIGILL ? "ILL" : "FPE", (unsigned long)fa,
+             fa < 0x10000 ? " (NULL-ish pointer)" : "", c->last_eip, c->eip, (unsigned long long)c->icount, mxt_frames);
+    crash_write(b);
+    snprintf(b, sizeof b, "[crash] eax=%08x ecx=%08x edx=%08x ebx=%08x esp=%08x ebp=%08x esi=%08x edi=%08x eflags=%08x\n",
+             c->r[EAX], c->r[ECX], c->r[EDX], c->r[EBX], c->r[ESP], c->r[EBP], c->r[ESI], c->r[EDI], c->eflags);
+    crash_write(b);
+    if (c->last_eip >= 0x410000 && c->last_eip < 0x480000) {                     /* the code bytes, so the faulting instruction can be decoded */
+        const uint8_t *p = (const uint8_t *)(uintptr_t)c->last_eip;
+        snprintf(b, sizeof b, "[crash] code @%08x: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", c->last_eip, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]);
+        crash_write(b);
+    }
+    if (c->r[ESP] >= STACK_BASE && c->r[ESP] + 32 <= STACK_BASE + STACK_SIZE) {  /* top of the guest stack: return addresses show who called */
+        const uint32_t *sp = (const uint32_t *)(uintptr_t)c->r[ESP];
+        snprintf(b, sizeof b, "[crash] stack: %08x %08x %08x %08x %08x %08x %08x %08x\n", sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+        crash_write(b);
+    }
+    snprintf(b, sizeof b, "[crash] guest heap used %u KB, free-listed %u KB, of %u KB; live surfaces %d, sound buffers %d\n[crash] last API/COM calls (newest first): %s\n", used, fr, tot, ns, nd, api);
+    crash_write(b);
+    siglongjmp(crash_jb, 1);
+}
+static void crash_install(void) {
+    struct sigaction sa; memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = crash_handler; sa.sa_flags = SA_SIGINFO | SA_NODEFER; sigemptyset(&sa.sa_mask);
+    for (int i = 0; i < 4; i++) sigaction(crash_sigs[i], &sa, &old_sa[i]);
+}
+
 /* ---- on-demand sampling profiler: `touch mxt_prof_now` in the game folder starts a 12 s window; report goes to the log ---- */
 static char trig_path[1100];
 static volatile int prof_req;                 /* set by the PROF button */
 void mxt_host_prof(void) { prof_req = 1; }
 static uint32_t pf_addr[65536], pf_cnt[65536], pf_bucket[4096], pf_api, pf_total;
+static uint64_t pf_slow0[768];
 static uint32_t pr_addr[32768], pr_cnt[32768], pr2_addr[32768], pr2_cnt[32768];
 static void pf_hist(uint32_t *ad, uint32_t *ct, uint32_t mask, uint32_t a) {
     uint32_t h = (a * 2654435761u) >> 16; h &= mask;
@@ -95,6 +153,23 @@ static void prof_report(void) {
     qsort(b, nb, sizeof b[0], pf_cmp);
     fprintf(stderr, "[prof] hottest 256-byte blocks\n");
     for (int i = 0; i < nb && i < 16; i++) fprintf(stderr, "[prof]   %08x  %5.1f%%\n", (uint32_t)b[i], 100.0 * (b[i] >> 32) / (pf_total ? pf_total : 1));
+    for (int i = 0; i < nb && i < 8; i++) {          /* raw code of the hottest blocks: lets a native hook be written without the exe */
+        uint32_t a = (uint32_t)b[i]; const uint8_t *p = (const uint8_t *)(uintptr_t)a;
+        for (int r = 0; r < 256; r += 32) {
+            char ln[160]; int k = snprintf(ln, sizeof ln, "[prof] code %08x:", a + r);
+            for (int x = 0; x < 32; x++) k += snprintf(ln + k, sizeof ln - (size_t)k, " %02x", p[r + x]);
+            fprintf(stderr, "%s\n", ln);
+        }
+    }
+    {   /* opcodes that fell back to the slow reference interpreter during the window */
+        static uint64_t sv[768]; int ns = 0; uint64_t tot = 0;
+        for (int i = 0; i < 768; i++) { uint64_t d = x86_slow_hist[i] - pf_slow0[i]; tot += d; if (d) sv[ns++] = (d << 10) | (uint64_t)i; }
+        qsort(sv, ns, sizeof sv[0], pf_cmp);
+        fprintf(stderr, "[prof] slow-path instructions: %llu (%.1f%% of ~%llu sampled-window instructions)\n", (unsigned long long)tot,
+                100.0 * tot / (pf_total ? (double)pf_total * 211 : 1), (unsigned long long)pf_total * 211);
+        for (int i = 0; i < ns && i < 16; i++) { int k = (int)(sv[i] & 1023); uint64_t cnt = sv[i] >> 10;
+            fprintf(stderr, "[prof]   slow %s%02x  %llu\n", k >= 512 ? "66 " : k >= 256 ? "0f " : "", k & 255, (unsigned long long)cnt); }
+    }
     pf_top("hottest single addresses", pf_addr, pf_cnt, 65536, 24);
     pf_top("callers (return address, 1 level)", pr_addr, pr_cnt, 32768, 16);
     pf_top("callers (2 levels up)", pr2_addr, pr2_cnt, 32768, 16);
@@ -108,7 +183,9 @@ static void *game_thread(void *arg) {
     apply_inmem_patches();
     { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
-      mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir); }
+      mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir);
+      { char hp[1100]; snprintf(hp, sizeof hp, "%s/mxt_hooks_off", dir);
+        if (access(hp, F_OK) == 0) { mxt_new_hooks = 0; fprintf(stderr, "[hooks] race hooks OFF (mxt_hooks_off exists)\n"); } } }
     if (mxt_hle_init(&in)) { snprintf(stop_text, sizeof stop_text, "hle init failed"); goto done; }
     void *s = mmap((void *)(uintptr_t)STACK_BASE, STACK_SIZE, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -126,6 +203,11 @@ static void *game_thread(void *arg) {
     c.r[ESP] = STACK_BASE + STACK_SIZE - 16;
     c.eflags = 2;
     uint32_t last = 0xFFFFFFFFu;
+    game_tid = pthread_self(); crash_cpu = &c; crash_install();
+    if (sigsetjmp(crash_jb, 1)) {                 /* landed here from crash_handler(): report it as the stop reason */
+        c.stopped = 1; snprintf(c.stop_reason, sizeof c.stop_reason, "%s", crash_text);
+    } else {
+    crash_armed = 1;
     while (!c.stopped && !want_stop) {
         static int pf_on, pf_chk; static double pf_end;
         static double race_since; static int race_done;
@@ -138,7 +220,7 @@ static void *game_thread(void *arg) {
         if (!pf_on && prof_req) {
             prof_req = 0; memset(pf_addr, 0, sizeof pf_addr); memset(pf_cnt, 0, sizeof pf_cnt); memset(pf_bucket, 0, sizeof pf_bucket);
             memset(pr_addr, 0, sizeof pr_addr); memset(pr_cnt, 0, sizeof pr_cnt); memset(pr2_addr, 0, sizeof pr2_addr); memset(pr2_cnt, 0, sizeof pr2_cnt);
-            pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
+            memcpy(pf_slow0, x86_slow_hist, sizeof pf_slow0); pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
             fprintf(stderr, "[prof] sampling for 12 s (racing=%d)\n", racing);
         }
         x86_run(&c, pf_on ? 211 : 4096);
@@ -174,12 +256,16 @@ static void *game_thread(void *arg) {
                 }
             }
             racing = rc;
-            if (racing != old_racing) fprintf(stderr, "[host] frame %u: racing %d -> %d (strip=%d, mapper score=%d)\n", mxt_frames, old_racing, racing, strip_nb, race_score);
+            if (racing != old_racing) { uint32_t hu, hf, ht; int ns, nd; mxt_heap_stats(&hu, &hf, &ht); mxt_com_counts(&ns, &nd);
+                fprintf(stderr, "[host] frame %u: racing %d -> %d (strip=%d, mapper score=%d) heap %uK/%uK surf=%d dsb=%d\n", mxt_frames, old_racing, racing, strip_nb, race_score, hu, ht, ns, nd); }
             { static struct timespec t0; static uint32_t f0; struct timespec t1; clock_gettime(CLOCK_MONOTONIC, &t1);
               if (!t0.tv_sec) { t0 = t1; f0 = mxt_frames; }
               double dt = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9;
-              if (dt >= 5.0) { fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d, bpp=%u, blt=%u lock=%u flip=%u\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb, mxt_disp_bpp_now(), mxt_st_blt, mxt_st_lock, mxt_st_flip); mxt_st_blt = mxt_st_lock = mxt_st_flip = 0; t0 = t1; f0 = mxt_frames; } }
+              if (dt >= 5.0) { { uint32_t hu, hf, ht; int ns, nd; mxt_heap_stats(&hu, &hf, &ht); mxt_com_counts(&ns, &nd);
+                fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d, bpp=%u, blt=%u lock=%u flip=%u | heap %uK/%uK (free %uK) surf=%d dsb=%d\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb, mxt_disp_bpp_now(), mxt_st_blt, mxt_st_lock, mxt_st_flip, hu, ht, hf, ns, nd); } mxt_st_blt = mxt_st_lock = mxt_st_flip = 0; t0 = t1; f0 = mxt_frames; } }
         }
+    }
+    crash_armed = 0;
     }
     snprintf(stop_text, sizeof stop_text, "%s", c.stopped ? c.stop_reason : "stopped by host");
     fprintf(stderr, "[host] game stopped: %s (eip=%08x)\n", stop_text, c.eip);
@@ -198,7 +284,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v37)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

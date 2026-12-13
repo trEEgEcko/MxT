@@ -8,7 +8,13 @@ int  mxt_hle_call(x86_cpu *c, uint32_t index);
 const char *mxt_hle_name(uint32_t index);
 extern int mxt_hle_trace;
 /* helpers shared with com.c */
-uint32_t mxt_galloc(uint32_t n);
+uint32_t mxt_galloc(uint32_t n);                 /* 0 = guest heap exhausted (logged) */
+uint32_t mxt_galloc_try(uint32_t n);              /* like mxt_galloc but silent when it fails (caller will retry / report) */
+void mxt_heap_pressure_hook(void (*fn)(void));    /* fn() is called when an allocation would fail: release dead objects there */
+void mxt_gfree_block(uint32_t addr, uint32_t n);  /* return a block from mxt_galloc to the free list */
+void mxt_heap_stats(uint32_t *used_kb, uint32_t *free_kb, uint32_t *total_kb);
+void mxt_hle_recent(char *out, int n);             /* names of the last few API/COM calls, newest first */
+void mxt_com_counts(int *surfaces, int *soundbufs); /* live COM surface / sound buffer slots (diagnostics) */
 int  mxt_hle_register(const char *dll, const char *name, int nargs_incl_this);
 int  mxt_com_call(x86_cpu *c, const char *name, int nargs);
 uint32_t mxt_com_new_dd(void);

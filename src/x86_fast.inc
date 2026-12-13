@@ -348,6 +348,7 @@ void x86_run(x86_cpu *c, uint64_t budget) {
                 if (d->fn == h_slow) { d->imm = c->eip; }
             }
             uint32_t at = c->eip;
+            c->last_eip = at;
             c->eip = d->next;
             c->icount++;
             if (d->fn == h_slow) {

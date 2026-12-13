@@ -1,3 +1,4 @@
+int mxt_new_hooks = 1;
 /* native bulk for the span-fill loops at 0x46b85e / 0x46b847 */
 static void h_fill8(x86_cpu *c, const dins *d) {
     uint32_t k = c->r[ECX] - 1;
@@ -134,6 +135,6 @@ static void fill_hook(uint32_t eip, dins *d) {
     else if (eip == 0x452903) { orig_bcpy = d->fn; d->fn = h_bcpy; }
     else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
     else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
-    else if (eip == 0x473cc2) d->fn = h_span16;
-    else if (eip == 0x457f31) { orig_scan = d->fn; d->fn = h_scan; }
+    else if (eip == 0x473cc2) { if (mxt_new_hooks) d->fn = h_span16; }
+    else if (eip == 0x457f31) { if (mxt_new_hooks) { orig_scan = d->fn; d->fn = h_scan; } }
 }

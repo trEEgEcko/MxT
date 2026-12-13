@@ -22,17 +22,95 @@ void mxt_set_game_dir(const char *d) { snprintf(game_dir, sizeof game_dir, "%s",
 static struct { char dll[32]; char name[96]; int nargs; } imps[MAX_IMPORTS];
 static int nimps;
 
-/* ---- tiny guest heap (guest addresses must fit in 32 bits) ---- */
+/* ---- tiny guest heap (guest addresses must fit in 32 bits) ----
+ * Bump allocator with a bounds check and a small free list. Blocks given out by VirtualAlloc/GlobalAlloc are tracked so
+ * VirtualFree(MEM_RELEASE)/GlobalFree can hand them back; mxt_gfree_block() lets com.c return dead surface buffers.
+ * Running out now fails the allocation (returns 0) and says so in the log, instead of writing past the mapping. */
 #define GHEAP_BASE 0x10000000u
-#define GHEAP_SIZE (64u << 20)
-static uint32_t gheap_top = GHEAP_BASE;
-static uint32_t galloc(uint32_t n) {
-    uint32_t p = gheap_top;
-    gheap_top += (n + 15) & ~15u;
+#define GHEAP_SIZE (128u << 20)
+static uint32_t gheap_base = GHEAP_BASE, gheap_top = GHEAP_BASE, gheap_end = GHEAP_BASE + GHEAP_SIZE;
+typedef struct { uint32_t addr, size; int live; } blk_t;     /* size 0 = empty table entry */
+#define MAXBLK 4096
+static blk_t blks[MAXBLK]; static int nblk;
+static uint32_t free_bytes_total, heap_fail_count, gheap_hwm = GHEAP_BASE;   /* hwm: everything below has been handed out once (may be dirty) */
+static void (*pressure_cb)(void); static int in_pressure;
+void mxt_heap_pressure_hook(void (*fn)(void)) { pressure_cb = fn; }
+static uint32_t round16(uint32_t n) { return (n + 15) & ~15u; }
+static int blk_slot(void) { for (int i = 0; i < nblk; i++) if (!blks[i].size) return i; return nblk < MAXBLK ? nblk++ : -1; }
+/* merge address-adjacent free blocks, and give free blocks at the very top back to the bump pointer */
+static void coalesce(void) {
+    for (int changed = 1; changed;) {
+        changed = 0;
+        for (int i = 0; i < nblk; i++) {
+            if (blks[i].live || !blks[i].size) continue;
+            if (blks[i].addr + blks[i].size == gheap_top) { gheap_top = blks[i].addr; free_bytes_total -= blks[i].size; blks[i].size = 0; changed = 1; continue; }
+            for (int j = 0; j < nblk; j++)
+                if (j != i && !blks[j].live && blks[j].size && blks[i].addr + blks[i].size == blks[j].addr) { blks[i].size += blks[j].size; blks[j].size = 0; changed = 1; }
+        }
+    }
+    while (nblk && !blks[nblk - 1].size) nblk--;
+}
+/* best-fit from the free list (split if much larger); returned memory is zeroed like fresh memory */
+static uint32_t reuse_block(uint32_t n) {
+    int best = -1;
+    for (int i = 0; i < nblk; i++)
+        if (!blks[i].live && blks[i].size >= n && (best < 0 || blks[i].size < blks[best].size)) best = i;
+    if (best < 0) return 0;
+    uint32_t rest = blks[best].size - n; int ri;
+    if (rest >= 256 && (ri = blk_slot()) >= 0) {
+        blks[ri].addr = blks[best].addr + n; blks[ri].size = rest; blks[ri].live = 0; blks[best].size = n;
+        free_bytes_total -= n;
+    } else free_bytes_total -= blks[best].size;
+    blks[best].live = 1;
+    memset((void *)(uintptr_t)blks[best].addr, 0, blks[best].size);
+    return blks[best].addr;
+}
+static uint32_t bump(uint32_t n) {
+    uint32_t r = round16(n);
+    if (r < n || (uint64_t)gheap_top + r > gheap_end) return 0;
+    uint32_t p = gheap_top; gheap_top += r;
+    if (p < gheap_hwm) { uint32_t dirty = gheap_hwm - p; memset((void *)(uintptr_t)p, 0, dirty < r ? dirty : r); }   /* handed out before (heap was trimmed) */
+    if (gheap_top > gheap_hwm) gheap_hwm = gheap_top;
     return p;
 }
+static void heap_fail(uint32_t n) {
+    if (heap_fail_count++ < 5)
+        fprintf(stderr, "[heap] OUT OF GUEST HEAP: %u bytes requested, used %u KB of %u KB (free-listed %u KB)\n", n, (gheap_top - gheap_base) >> 10, (gheap_end - gheap_base) >> 10, free_bytes_total >> 10);
+}
+static uint32_t alloc_core(uint32_t n, int track, int use_hook) {   /* free list / bump, then coalesce, then (optionally) ask COM to release dead objects */
+    uint32_t r = round16(n), p = track ? reuse_block(r) : 0;
+    if (!p) p = bump(r);
+    if (!p) { coalesce(); p = reuse_block(r); if (!p) p = bump(r); }
+    if (!p && use_hook && pressure_cb && !in_pressure) {
+        in_pressure = 1; pressure_cb(); in_pressure = 0;
+        coalesce(); p = reuse_block(r); if (!p) p = bump(r);
+    }
+    if (p && track) {                                  /* make sure the block is in the table so it can be freed later */
+        int found = 0; for (int i = 0; i < nblk; i++) if (blks[i].live && blks[i].addr == p) { found = 1; break; }
+        if (!found) { int k = blk_slot(); if (k >= 0) { blks[k].addr = p; blks[k].size = r; blks[k].live = 1; } }
+    }
+    return p;
+}
+static uint32_t galloc_try(uint32_t n) { return alloc_core(n, 0, 0); }                              /* silent on failure */
+static uint32_t galloc(uint32_t n) { uint32_t p = alloc_core(n, 0, 1); if (!p) heap_fail(n); return p; }
+static uint32_t galloc_user(uint32_t n) { uint32_t p = alloc_core(n, 1, 1); if (!p) heap_fail(n); return p; }   /* game allocations: tracked so VirtualFree/GlobalFree work */
+static int user_free(uint32_t addr) {
+    for (int i = 0; i < nblk; i++) if (blks[i].live && blks[i].size && blks[i].addr == addr) { blks[i].live = 0; free_bytes_total += blks[i].size; return 1; }
+    return 0;
+}
 uint32_t mxt_galloc(uint32_t n) { return galloc(n); }
-static uint32_t gstr(const char *s) { uint32_t p = galloc(strlen(s) + 1); strcpy((char *)(uintptr_t)p, s); return p; }
+uint32_t mxt_galloc_try(uint32_t n) { return galloc_try(n); }
+void mxt_gfree_block(uint32_t addr, uint32_t n) {   /* give back a block that came from mxt_galloc */
+    uint32_t r = round16(n); if (!addr || !r) return;
+    for (int i = 0; i < nblk; i++) if (blks[i].size && blks[i].addr == addr) { if (!blks[i].live) return; blks[i].live = 0; free_bytes_total += blks[i].size; return; }
+    int k = blk_slot(); if (k >= 0) { blks[k].addr = addr; blks[k].size = r; blks[k].live = 0; free_bytes_total += r; }
+}
+void mxt_heap_stats(uint32_t *used_kb, uint32_t *free_kb, uint32_t *total_kb) {
+    if (used_kb) *used_kb = (gheap_top - gheap_base) >> 10;
+    if (free_kb) *free_kb = free_bytes_total >> 10;
+    if (total_kb) *total_kb = (gheap_end - gheap_base) >> 10;
+}
+static uint32_t gstr(const char *s) { uint32_t p = galloc(strlen(s) + 1); if (p) strcpy((char *)(uintptr_t)p, s); return p; }
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
 static void wr32(uint32_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
@@ -48,7 +126,7 @@ int mxt_hle_init(const mxt_pe_info *info) {
         if (base < GHEAP_BASE || base > 0xE0000000u) base = 0x20000000u;
         void *h = mmap((void *)(uintptr_t)base, GHEAP_SIZE, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
-        if (h != MAP_FAILED && (uintptr_t)h == base) { gheap_top = base; ok = 1; }
+        if (h != MAP_FAILED && (uintptr_t)h == base) { gheap_base = gheap_top = base; gheap_end = base + GHEAP_SIZE; ok = 1; }
         else if (h != MAP_FAILED) munmap(h, GHEAP_SIZE);
     }
     if (!ok) return -1;
@@ -192,6 +270,17 @@ static uint32_t H(void) { return next_handle += 4; }
 
 typedef struct { const char *name; int nargs; } api_t;
 
+/* ring of the last API / COM calls, for the crash report */
+static uint16_t api_ring[16]; static unsigned api_n;
+void mxt_hle_recent(char *out, int n) {
+    int k = 0; out[0] = 0;
+    for (unsigned i = 1; i <= 8 && k < n - 1; i++) {
+        if (api_n < i) break;
+        uint16_t idx = api_ring[(api_n - i) & 15];
+        k += snprintf(out + k, (size_t)(n - k), "%s%s", i > 1 ? " <- " : "", idx < (uint16_t)nimps ? imps[idx].name : "?");
+    }
+}
+
 /* ---- calling back into game code ---- */
 #define MAX_CONT 16
 static struct { mxt_cont_fn fn; uint32_t state; } conts[MAX_CONT];
@@ -205,6 +294,7 @@ int mxt_call_guest(x86_cpu *c, uint32_t fn, int nargs, const uint32_t *args, mxt
 }
 
 int mxt_hle_call(x86_cpu *c, uint32_t idx) {
+    api_ring[api_n++ & 15] = (uint16_t)idx;
     if ((int)idx == magic_idx) {
         if (ncont <= 0) { x86_stop(c, "guest return with no continuation"); return 1; }
         ncont--;
@@ -237,8 +327,8 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("TlsSetValue")) { uint32_t i = arg(c, 0); if (i < 64) tls[i] = arg(c, 1); ret(c, 2, 1); return 0; }
     if (IS("TlsGetValue")) { uint32_t i = arg(c, 0); ret(c, 1, i < 64 ? tls[i] : 0); return 0; }
     if (IS("TlsFree")) { ret(c, 1, 1); return 0; }
-    if (IS("VirtualAlloc")) { uint32_t sz = arg(c, 1); ret(c, 4, galloc(sz ? sz : 16)); return 0; }
-    if (IS("VirtualFree")) { ret(c, 3, 1); return 0; }
+    if (IS("VirtualAlloc")) { uint32_t sz = arg(c, 1); ret(c, 4, galloc_user(sz ? sz : 16)); return 0; }
+    if (IS("VirtualFree")) { if (arg(c, 2) & 0x8000u) user_free(arg(c, 0)); ret(c, 3, 1); return 0; }   /* MEM_RELEASE hands the block back; MEM_DECOMMIT keeps it */
     if (IS("CreateMutexA")) { ret(c, 3, 0x2001); return 0; }
     if (IS("ReleaseMutex")) { ret(c, 1, 1); return 0; }
     if (IS("WaitForSingleObject")) { ret(c, 2, 0); return 0; }
@@ -256,9 +346,10 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("RegOpenKeyExA")) { ret(c, 5, 2); return 0; }
     if (IS("RegQueryValueExA")) { ret(c, 6, 2); return 0; }
     /* ---- memory ---- */
-    if (IS("GlobalAlloc")) { ret(c, 2, galloc(arg(c, 1) ? arg(c, 1) : 16)); return 0; }
+    if (IS("GlobalAlloc")) { ret(c, 2, galloc_user(arg(c, 1) ? arg(c, 1) : 16)); return 0; }
     if (IS("GlobalLock") || IS("GlobalHandle")) { ret(c, 1, arg(c, 0)); return 0; }
-    if (IS("GlobalUnlock") || IS("GlobalFree")) { ret(c, 1, 0); return 0; }
+    if (IS("GlobalUnlock")) { ret(c, 1, 0); return 0; }
+    if (IS("GlobalFree")) { user_free(arg(c, 0)); ret(c, 1, 0); return 0; }
     /* ---- time / sleep / handles ---- */
     if (IS("GetTickCount") || IS("timeGetTime")) {
         if (++clock_streak > 200 && !mxt_vclock_icount) { usleep(300); }          /* game is busy-waiting on the clock: be kind to the battery */

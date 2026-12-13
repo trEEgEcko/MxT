@@ -67,8 +67,12 @@ static uint32_t mkvtbl(const char *iface, const msig *m, int n) {
     }
     return v;
 }
+static int reclaim_surfs(void);
+static int reclaim_dsbs(void);
+static void com_pressure(void) { reclaim_surfs(); reclaim_dsbs(); }
 static void com_init(void) {
     if (vt_dd1) return;
+    mxt_heap_pressure_hook(com_pressure);
     vt_dd1 = mkvtbl("IDirectDraw", DD1, N(DD1));
     vt_dd2 = mkvtbl("IDirectDraw", DD2, N(DD2));
     vt_surf = mkvtbl("IDirectDrawSurface", SURF, N(SURF));
@@ -81,6 +85,7 @@ static void com_init(void) {
 }
 static uint32_t mkobj(uint32_t vt, int kind, int id) {
     uint32_t o = mxt_galloc(16);
+    if (!o) return 0;
     wr32(o, vt); wr32(o + 4, 1); wr32(o + 8, kind); wr32(o + 12, id);
     return o;
 }
@@ -95,18 +100,86 @@ typedef struct { uint8_t e[256][4]; } pal_t;
 static pal_t pals[16]; static int npal = 1;
 static uint32_t disp_w = 640, disp_h = 480, disp_bpp = 8;
 static int primary_id;
-typedef struct { uint32_t buf, bytes; } dsb_t;
+typedef struct { uint32_t buf, bytes, obj; int used; } dsb_t;
 static dsb_t dsbs[64]; static int ndsb = 1;
 
+/* ---- slot reclaim ----
+ * Surfaces and sound buffers used to be created and never given back: every menu->race->menu cycle burned ~8 surface slots (of 128),
+ * a few MB of guest heap, and the game eventually ran out. Now, ONLY when a slot or the heap would otherwise run out, objects the game
+ * has released completely (COM refcount 0) are recycled. Refcounts are kept honest by AddRef in QueryInterface/GetAttachedSurface. */
+#define OBJ_DEAD 0xDEAD0000u
+static int reclaim_surfs(void) {
+    int n = 0, back_of_primary = primary_id ? surfs[primary_id].back : 0;
+    for (int i = 1; i < nsurf; i++) {
+        surf_t *t = &surfs[i];
+        if (!t->used || i == primary_id || i == back_of_primary) continue;
+        if (!t->obj || rd32(t->obj + 4) != 0) continue;               /* still referenced by the game */
+        if (t->back && surfs[t->back].used && t->back != primary_id) {  /* a released flipping chain takes its back buffer with it */
+            surf_t *b = &surfs[t->back];
+            mxt_gfree_block(b->buf, b->pitch * b->h); if (b->obj) wr32(b->obj + 8, OBJ_DEAD); b->used = 0; b->buf = 0; n++;
+        }
+        mxt_gfree_block(t->buf, t->pitch * t->h); wr32(t->obj + 8, OBJ_DEAD); t->used = 0; t->buf = 0; n++;
+    }
+    { static int logged; if (n && logged++ < 12) fprintf(stderr, "[com] reclaimed %d dead surface(s)\n", n); }
+    return n;
+}
 static int new_surf(uint32_t w, uint32_t h, uint32_t bpp, uint32_t caps) {
-    if (nsurf >= 128) return 0;
-    surf_t *s = &surfs[nsurf];
+    int id = 0;
+    for (int tries = 0; tries < 2 && !id; tries++) {
+        for (int i = 1; i < nsurf; i++) if (!surfs[i].used) { id = i; break; }
+        if (!id && nsurf < 128) id = nsurf++;
+        if (!id && tries == 0) reclaim_surfs();
+    }
+    if (!id) { fprintf(stderr, "[com] OUT OF SURFACE SLOTS (128 in use)\n"); return 0; }
+    surf_t *s = &surfs[id];
+    uint32_t pitch = (w * (bpp / 8) + 3) & ~3u, buf = mxt_galloc(pitch * h);   /* the heap asks us to reclaim dead objects before it gives up */
+    if (!buf) { s->used = 0; return 0; }
     s->w = w; s->h = h; s->bpp = bpp; s->caps = caps; s->back = 0; s->pal = 0; s->key = 0xFFFFFFFFu;
-    s->pitch = (w * (bpp / 8) + 3) & ~3u;
-    s->buf = mxt_galloc(s->pitch * h);
-    s->obj = mkobj(vt_surf, K_SURF, nsurf);
+    s->pitch = pitch; s->buf = buf;
+    s->obj = mkobj(vt_surf, K_SURF, id);
+    if (!s->obj) { s->used = 0; return 0; }
     s->used = 1; s->primary = !!(caps & 0x200);
-    return nsurf++;
+    return id;
+}
+/* a surface from a guest COM pointer; 0 if the pointer is not a live surface object (stale, released, garbage) */
+static surf_t *surf_from_obj(uint32_t o) {
+    if (!o) return 0;
+    uint32_t id = rd32(o + 12);
+    if (rd32(o + 8) != K_SURF || id == 0 || id >= (uint32_t)nsurf || !surfs[id].used) return 0;
+    return &surfs[id];
+}
+void mxt_com_counts(int *surfaces, int *soundbufs) {
+    int a = 0, b = 0;
+    for (int i = 1; i < nsurf; i++) if (surfs[i].used) a++;
+    for (int i = 1; i < ndsb; i++) if (dsbs[i].used) b++;
+    if (surfaces) *surfaces = a; if (soundbufs) *soundbufs = b;
+}
+static int reclaim_dsbs(void) {
+    int n = 0;
+    for (int i = 1; i < ndsb; i++) {
+        dsb_t *d = &dsbs[i];
+        if (!d->used || !d->obj || rd32(d->obj + 4) != 0) continue;
+        int shared = 0;                                                  /* duplicates share the original's memory */
+        for (int j = 1; j < ndsb; j++) if (j != i && dsbs[j].used && d->buf && dsbs[j].buf == d->buf) shared = 1;
+        if (!shared && d->buf) mxt_gfree_block(d->buf, d->bytes);
+        wr32(d->obj + 8, OBJ_DEAD); d->used = 0; d->buf = 0; n++;
+    }
+    { static int logged; if (n && logged++ < 12) fprintf(stderr, "[com] reclaimed %d dead sound buffer(s)\n", n); }
+    return n;
+}
+static int dsb_new(uint32_t bytes, uint32_t buf, int dup) {
+    int id = 0;
+    for (int tries = 0; tries < 2 && !id; tries++) {
+        for (int i = 1; i < ndsb; i++) if (!dsbs[i].used) { id = i; break; }
+        if (!id && ndsb < 64) id = ndsb++;
+        if (!id && tries == 0) reclaim_dsbs();
+    }
+    if (!id) { fprintf(stderr, "[com] OUT OF SOUND BUFFER SLOTS (64 in use)\n"); return 0; }
+    if (!dup && bytes) { buf = mxt_galloc(bytes); if (!buf) return 0; }
+    dsbs[id].bytes = bytes; dsbs[id].buf = buf; dsbs[id].used = 1;
+    dsbs[id].obj = mkobj(vt_dsb, K_DSBUF, id);
+    if (!dsbs[id].obj) { dsbs[id].used = 0; return 0; }
+    return id;
 }
 static void fill_pixfmt(uint32_t p, uint32_t bpp) {
     memset((void *)(uintptr_t)p, 0, 32); wr32(p, 32);
@@ -170,8 +243,8 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         uint32_t g = rd32(arg(c, 1)), out = arg(c, 2);
         if (kind == K_DD && g == 0x6C14DB80u) { wr32(out, th); RET(0); }
         if (kind == K_DD && g == 0xB3A6F3E0u) { wr32(out, mkobj(vt_dd2, K_DD, 0)); RET(0); }
-        if (kind == K_SURF && (g == 0x6C14DB81u || g == 0x57805885u || g == 0xDA044E00u)) { wr32(out, th); RET(0); }
-        if (g == 0x00000000u) { wr32(out, th); RET(0); }
+        if (kind == K_SURF && (g == 0x6C14DB81u || g == 0x57805885u || g == 0xDA044E00u)) { wr32(th + 4, rd32(th + 4) + 1); wr32(out, th); RET(0); }
+        if (g == 0x00000000u) { if (kind == K_SURF) wr32(th + 4, rd32(th + 4) + 1); wr32(out, th); RET(0); }
         fprintf(stderr, "[com] QueryInterface(%s) refused, iid %08x\n", name, g);
         wr32(out, 0); RET(0x80004002u);
     }
@@ -183,14 +256,14 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
             int s;
             if (caps & 0x200) {
                 s = new_surf(disp_w, disp_h, disp_bpp, caps); primary_id = s;
-                if ((flags & 0x20) && rd32(d + 20) >= 1) { int b = new_surf(disp_w, disp_h, disp_bpp, 4 | 0x40); surfs[s].back = b; }
+                if (s && (flags & 0x20) && rd32(d + 20) >= 1) { int b = new_surf(disp_w, disp_h, disp_bpp, 4 | 0x40); surfs[s].back = b; }
             } else {
                 uint32_t w = (flags & 4) ? rd32(d + 12) : disp_w, h = (flags & 2) ? rd32(d + 8) : disp_h, bpp = disp_bpp;
                 if ((flags & 0x1000) && rd32(d + 84)) bpp = rd32(d + 84);
                 if (!w || !h) RET(0x80070057u);
                 s = new_surf(w, h, bpp, caps);
             }
-            if (!s) RET(0x8876017Cu);
+            if (!s) RET(0x8007000Eu);   /* DDERR_OUTOFMEMORY */
             fprintf(stderr, "[com] CreateSurface -> #%d %ux%ux%u caps=%x\n", s, surfs[s].w, surfs[s].h, surfs[s].bpp, caps);
             wr32(arg(c, 2), surfs[s].obj); RET(0);
         }
@@ -209,11 +282,12 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         if (IS("GetVerticalBlankStatus")) { wr32(arg(c, 1), 1); RET(0); }
         if (IS("GetAvailableVidMem")) { if (arg(c, 2)) wr32(arg(c, 2), 0x400000); if (arg(c, 3)) wr32(arg(c, 3), 0x3f0000); RET(0); }
         if (IS("GetMonitorFrequency")) { wr32(arg(c, 1), 60); RET(0); }
-        if (IS("GetGDISurface")) { wr32(arg(c, 1), primary_id ? surfs[primary_id].obj : 0); RET(0); }
+        if (IS("GetGDISurface")) { if (primary_id) wr32(surfs[primary_id].obj + 4, rd32(surfs[primary_id].obj + 4) + 1); wr32(arg(c, 1), primary_id ? surfs[primary_id].obj : 0); RET(0); }
         if (IS("EnumDisplayModes")) { if (!arg(c, 4)) RET(0); return enum_next(c, 0, 1); }
         RET(0);
     }
     if (kind == K_SURF) {
+        if (id <= 0 || id >= 128 || !surfs[id].used) RET(0);   /* released / garbage surface object: do nothing instead of touching a recycled slot */
         surf_t *s = &surfs[id];
         if (IS("Lock")) {
             mxt_st_lock++;
@@ -225,7 +299,7 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         if (IS("GetSurfaceDesc")) { fill_desc(arg(c, 1), s); RET(0); }
         if (IS("GetPixelFormat")) { fill_pixfmt(arg(c, 1), s->bpp); RET(0); }
         if (IS("GetCaps")) { wr32(arg(c, 1), s->caps); RET(0); }
-        if (IS("GetAttachedSurface")) { if (s->back) { wr32(arg(c, 2), surfs[s->back].obj); RET(0); } RET(0x8876021Au); }
+        if (IS("GetAttachedSurface")) { if (s->back && surfs[s->back].used) { uint32_t bo = surfs[s->back].obj; wr32(bo + 4, rd32(bo + 4) + 1); wr32(arg(c, 2), bo); RET(0); } RET(0x8876021Au); }
         if (IS("Flip")) {
             mxt_st_flip++;
             if (s->back) { surf_t *b = &surfs[s->back]; memcpy((void *)(uintptr_t)s->buf, (void *)(uintptr_t)b->buf, s->pitch * s->h); }
@@ -233,7 +307,7 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         }
         if (IS("Blt")) {
             mxt_st_blt++;
-            surf_t *src = arg(c, 2) ? &surfs[rd32(arg(c, 2) + 12)] : 0; uint32_t flags = arg(c, 4), fx = arg(c, 5);
+            surf_t *src = surf_from_obj(arg(c, 2)); uint32_t flags = arg(c, 4), fx = arg(c, 5);
             int32_t dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1;
             if (!rect_get(arg(c, 1), s, &dx0, &dy0, &dx1, &dy1)) RET(0);
             if ((flags & 0x400) && fx) { uint32_t col = rd32(fx + 80); for (int y = dy0; y < dy1; y++) for (int x = dx0; x < dx1; x++) putpx(s, x, y, col); RET(0); }
@@ -242,7 +316,7 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
             blit(s, dx0, dy0, dx1, dy1, src, sx0, sy0, sx1, sy1, (flags & (0x8000 | 0x2000)) != 0); RET(0);
         }
         if (IS("BltFast")) {
-            surf_t *src = arg(c, 3) ? &surfs[rd32(arg(c, 3) + 12)] : 0; int32_t sx0, sy0, sx1, sy1; if (!src) RET(0);
+            surf_t *src = surf_from_obj(arg(c, 3)); int32_t sx0, sy0, sx1, sy1; if (!src) RET(0);
             if (!rect_get(arg(c, 4), src, &sx0, &sy0, &sx1, &sy1)) RET(0);
             int32_t x = (int32_t)arg(c, 1), y = (int32_t)arg(c, 2);
             blit(s, x, y, x + (sx1 - sx0), y + (sy1 - sy0), src, sx0, sy0, sx1, sy1, (arg(c, 5) & 1) != 0); RET(0);
@@ -282,16 +356,18 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
     }
     if (kind == K_DS) {
         if (IS("CreateSoundBuffer")) {
-            uint32_t d = arg(c, 1), bytes = rd32(d + 8); if (ndsb >= 64) RET(0x8878000Au);
-            dsbs[ndsb].bytes = bytes; dsbs[ndsb].buf = bytes ? mxt_galloc(bytes) : 0;
-            wr32(arg(c, 2), mkobj(vt_dsb, K_DSBUF, ndsb)); ndsb++; RET(0);
+            uint32_t d = arg(c, 1), bytes = rd32(d + 8);
+            int nb = dsb_new(bytes, 0, 0); if (!nb) RET(0x8878000Au);
+            wr32(arg(c, 2), dsbs[nb].obj); RET(0);
         }
-        if (IS("DuplicateSoundBuffer")) { dsb_t *o = &dsbs[rd32(arg(c, 1) + 12)]; if (ndsb >= 64) RET(0x8878000Au);
-            dsbs[ndsb] = *o; wr32(arg(c, 2), mkobj(vt_dsb, K_DSBUF, ndsb)); ndsb++; RET(0); }
+        if (IS("DuplicateSoundBuffer")) { uint32_t oid = rd32(arg(c, 1) + 12); if (oid == 0 || oid >= 64) RET(0x80070057u);
+            dsb_t o = dsbs[oid]; int nb = dsb_new(o.bytes, o.buf, 1); if (!nb) RET(0x8878000Au);
+            wr32(arg(c, 2), dsbs[nb].obj); RET(0); }
         if (IS("GetCaps")) { uint32_t p = arg(c, 1); uint32_t sz = rd32(p); if (sz && sz <= 128) { memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz); } RET(0); }
         RET(0);
     }
     if (kind == K_DSBUF) {
+        if (id <= 0 || id >= 64) RET(0);
         dsb_t *b = &dsbs[id];
         if (IS("Lock")) {
             uint32_t off = arg(c, 1), n = arg(c, 2), p1 = arg(c, 3), l1 = arg(c, 4), p2 = arg(c, 5), l2 = arg(c, 6);
