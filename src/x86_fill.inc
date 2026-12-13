@@ -51,10 +51,49 @@ static void h_bcpy(x86_cpu *c, const dins *d) {
     }
     orig_bcpy(c, d);
 }
+
+/* native sprite blitters (profile: ~85% of menu time). Counts reproduce the exact instruction counts of the original loops. */
+static hfn orig_spr, orig_row;
+static void h_sprite(x86_cpu *c, const dins *d) {   /* 0x46b5de: scaled colour-keyed row, source step from a table indexed by si */
+    (void)orig_spr; (void)d;
+    uint32_t src = c->r[ECX], dst = c->r[EBP], esi = c->r[ESI], tbl = c->r[EBX];
+    uint32_t n = esi & 0xffff; if (!n) n = 0x10000;
+    uint32_t nz = 0; uint8_t al = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        al = *(uint8_t *)(uintptr_t)src;
+        src += rd(tbl + esi * 4 - 4, 4);
+        if (al) { *(uint8_t *)(uintptr_t)dst = al; nz++; }
+        dst++;
+        esi = (esi & 0xffff0000u) | ((esi - 1) & 0xffff);
+    }
+    c->r[ECX] = src; c->r[EBP] = dst; c->r[ESI] = esi; c->r[EAX] = (c->r[EAX] & ~0xffu) | al;
+    c->icount += 7 * (uint64_t)n + nz - 1;
+    c->eip = 0x46b5f0;
+}
+static void h_rowcpy(x86_cpu *c, const dins *d) {   /* 0x46b6a7: opaque rows, rep movsl + rep movsb, then both pointers advance by a row gap */
+    uint32_t rows = c->r[EDX];
+    uint64_t n = 4ull * rd(0x491ed8, 4) + rd(0x491edc, 4);
+    uint32_t se = rd(0x491ed0, 4), de = rd(0x491ecc, 4), s = c->r[ESI], t = c->r[EDI];
+    int ok = rows && !(c->eflags & F_DF) && n <= 0x100000;
+    for (uint32_t r = 0, ss = s, tt = t; ok && r < rows; r++) {     /* every row must be free of overlap, else keep the exact interpreter path */
+        if (!(tt + n <= ss || ss + n <= tt)) ok = 0;
+        ss += (uint32_t)n + se; tt += (uint32_t)n + de;
+    }
+    if (!ok) { orig_row(c, d); return; }
+    for (uint32_t r = rows; r; r--) {
+        memcpy((void *)(uintptr_t)t, (void *)(uintptr_t)s, (size_t)n);
+        s += (uint32_t)n + se; t += (uint32_t)n + de;
+    }
+    c->r[ESI] = s; c->r[EDI] = t; c->r[ECX] = 0; c->r[EDX] = 0;
+    c->icount += 8 * (uint64_t)rows - 1;
+    c->eip = 0x46b6c6;
+}
 static void fill_hook(uint32_t eip, dins *d) {
     if (eip == 0x46b85e && d->fn == h_mov8_mr) d->fn = h_fill8;
     else if (eip == 0x46b847 && d->fn == h_mov_mr) d->fn = h_fill32;
     else if (eip == 0x45ab3c) { orig_zf = d->fn; d->fn = h_zfill; }
     else if (eip == 0x45294d) { orig_bset = d->fn; d->fn = h_bset; }
     else if (eip == 0x452903) { orig_bcpy = d->fn; d->fn = h_bcpy; }
+    else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
+    else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
 }
