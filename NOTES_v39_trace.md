@@ -7,3 +7,6 @@ Hypothesis: menu dialog box uses W=1024 (centre 512 in the left-640 area -> +192
 Tracer: create mxt_trace_on in the game folder BEFORE starting; each distinct call of SetRect (0x455720), LineAdd (0x456cd0) and
 LineDraw (0x4577f0) is logged once as [trace] lines (max 2500). Without the file there is zero overhead.
 Next: read the [trace] lines for the two dialogs, find the SetRect/caller that builds the dialog text box, patch its x0/x1 (byte-checked, like host.c's patch table).
+
+## v40
+Adds the 2D draw tracer (every distinct call of the sprite draw method at vtable+0x8c: site, x, y, sprite, scale) printed at the top of each PROF window as [draw] lines. Use: open a dialog, press PROF, wait 15 s, LOG.

@@ -157,7 +157,38 @@ static void tr_log(x86_cpu *c, int k) {
 static void h_tr0(x86_cpu *c, const dins *d) { tr_log(c, 0); tr_orig[0](c, d); }
 static void h_tr1(x86_cpu *c, const dins *d) { tr_log(c, 1); tr_orig[1](c, d); }
 static void h_tr2(x86_cpu *c, const dins *d) { tr_log(c, 2); tr_orig[2](c, d); }
+/* ---- 2D draw tracer: every 2D element goes through the method at vtable+0x8c of the object at 0x48e940:
+ * x in ebx, y in ecx, sprite in edx, scale float at [esp].  Distinct (call site, x, y, sprite, scale) are counted
+ * while a profile window runs, so the code that draws a dialog and the x it uses can be read from the log. */
+int mxt_trace_draw;
+typedef struct { uint32_t eip, x, y, id, sc, n; } drec;
+static drec drecs[4096];
+void mxt_draw_clear(void) { memset(drecs, 0, sizeof drecs); }
+static void h_drawtrace(x86_cpu *c, const dins *d) {
+    if (mxt_trace_draw) {
+        uint32_t e = c->last_eip, x = c->r[EBX], y = c->r[ECX], id = c->r[EDX], sc = rd(c->r[ESP], 4);
+        uint32_t h = (e * 2654435761u ^ x * 40503u ^ y * 9973u ^ id * 31u ^ sc) % 4096u;
+        for (int t = 0; t < 4096; t++, h = (h + 1) & 4095u) {
+            drec *r = &drecs[h];
+            if (!r->n) { r->eip = e; r->x = x; r->y = y; r->id = id; r->sc = sc; r->n = 1; break; }
+            if (r->eip == e && r->x == x && r->y == y && r->id == id && r->sc == sc) { r->n++; break; }
+        }
+    }
+    h_call_m(c, d);
+}
+static int drec_cmp(const void *a, const void *b) { const drec *x = a, *y = b; return x->eip != y->eip ? (x->eip < y->eip ? -1 : 1) : (x->x < y->x ? -1 : x->x > y->x); }
+void mxt_draw_report(void) {
+    static drec v[4096]; int n = 0;
+    for (int i = 0; i < 4096; i++) if (drecs[i].n) v[n++] = drecs[i];
+    qsort(v, n, sizeof v[0], drec_cmp);
+    fprintf(stderr, "[draw] %d distinct 2D draw calls (site x y sprite scale count)\n", n);
+    for (int i = 0; i < n && i < 400; i++) {
+        float f; memcpy(&f, &v[i].sc, 4);
+        fprintf(stderr, "[draw] %08x x=%d y=%d id=%08x sc=%.2f n=%u\n", v[i].eip, (int32_t)v[i].x, (int32_t)v[i].y, v[i].id, f, v[i].n);
+    }
+}
 static void fill_hook(uint32_t eip, dins *d) {
+    if (d->fn == h_call_m && d->disp == 0x8c) { d->fn = h_drawtrace; return; }
     if (mxt_trace) {
         if (eip == 0x455720) { tr_orig[0] = d->fn; d->fn = h_tr0; }
         else if (eip == 0x456cd0) { tr_orig[1] = d->fn; d->fn = h_tr1; }

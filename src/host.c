@@ -147,6 +147,7 @@ static void pf_top(const char *title, uint32_t *ad, uint32_t *ct, int size, int 
     for (int i = 0; i < n && i < lim; i++) fprintf(stderr, "[prof]   %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / (pf_total ? pf_total : 1));
 }
 static void prof_report(void) {
+    mxt_trace_draw = 0; mxt_draw_report();
     fprintf(stderr, "[prof] === %u samples (%u in API/HLE) ===\n", pf_total, pf_api);
     static uint64_t b[4096]; int nb = 0;
     for (int i = 0; i < 4096; i++) if (pf_bucket[i]) b[nb++] = ((uint64_t)pf_bucket[i] << 32) | (0x410000u + i * 256);
@@ -222,7 +223,7 @@ static void *game_thread(void *arg) {
         if (!pf_on && prof_req) {
             prof_req = 0; memset(pf_addr, 0, sizeof pf_addr); memset(pf_cnt, 0, sizeof pf_cnt); memset(pf_bucket, 0, sizeof pf_bucket);
             memset(pr_addr, 0, sizeof pr_addr); memset(pr_cnt, 0, sizeof pr_cnt); memset(pr2_addr, 0, sizeof pr2_addr); memset(pr2_cnt, 0, sizeof pr2_cnt);
-            memcpy(pf_slow0, x86_slow_hist, sizeof pf_slow0); pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
+            memcpy(pf_slow0, x86_slow_hist, sizeof pf_slow0); mxt_draw_clear(); mxt_trace_draw = 1; pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
             fprintf(stderr, "[prof] sampling for 12 s (racing=%d)\n", racing);
         }
         x86_run(&c, pf_on ? 211 : 4096);
@@ -286,7 +287,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v39-trace)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v40)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
