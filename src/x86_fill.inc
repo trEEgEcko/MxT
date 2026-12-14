@@ -134,7 +134,7 @@ static void h_scan(x86_cpu *c, const dins *d) {   /* 0x457f31 */
 extern uint32_t mxt_frames __attribute__((weak));   /* defined in com.c; weak so tests that link x86.c alone still build */
 static uint32_t tr_frames(void) { return &mxt_frames ? mxt_frames : 0; }
 int mxt_trace = 0;
-static hfn tr_orig[8]; static uint64_t tr_seen[1024]; static int tr_nseen, tr_lines; static uint32_t tr_sprite_until;
+static hfn tr_orig[10]; static uint64_t tr_seen[1024]; static int tr_nseen, tr_lines; static uint32_t tr_sprite_until;
 static int tr_once(uint64_t h) {
     for (int i = 0; i < tr_nseen; i++) if (tr_seen[i] == h) return 0;
     if (tr_nseen < 1024) tr_seen[tr_nseen++] = h;
@@ -172,7 +172,7 @@ static void tr_log2(x86_cpu *c, int k) {
         uint32_t d = c->r[EAX];
         uint64_t h = 3 * 0x9E3779B97F4A7C15ull ^ (uint64_t)rd(d + 0x20, 4) * 31 ^ (uint64_t)rd(d + 0x24, 4) * 131 ^ (uint64_t)rd(d + 0x28, 4) * 1031 ^ (uint64_t)rd(d + 0x2c, 4) * 8191 ^ (uint64_t)rd(d + 0x40, 4) * 65537 ^ (uint64_t)rd(d + 0x1c, 2) * 7 ^ (uint64_t)ret;
         if (!tr_once(h)) return;
-        fprintf(stderr, "[trace] Sprite    ret=%08x desc=%08x w=%u h=%u flags=%04x pos=%d,%d scr=%d,%d scroll=%d,%d origin=%d,%d\n", ret, d, rd(d + 0x1c, 2), rd(d + 0x1e, 2), rd(d + 0x14, 2),
+        fprintf(stderr, "[trace] Glyph     ret=%08x desc=%08x w=%u h=%u flags=%04x uv=%d,%d size=%d,%d f38=%d,%d f40=%d,%d\n", ret, d, rd(d + 0x1c, 2), rd(d + 0x1e, 2), rd(d + 0x14, 2),
                 (int)rd(d + 0x20, 4), (int)rd(d + 0x24, 4), (int)rd(d + 0x28, 4), (int)rd(d + 0x2c, 4), (int)rd(d + 0x38, 4), (int)rd(d + 0x3c, 4), (int)rd(d + 0x40, 4), (int)rd(d + 0x44, 4));
     } else if (k == 4 || k == 6) {
         uint64_t h = (uint64_t)k * 0x9E3779B97F4A7C15ull ^ c->r[EAX] * 31ull ^ c->r[EDX] * 131ull ^ (uint64_t)rd(0x48e958, 4) * 7 ^ (uint64_t)rd(0x48e98c, 4) * 13;
@@ -191,6 +191,29 @@ static void h_tr3(x86_cpu *c, const dins *d) { tr_log2(c, 3); tr_orig[3](c, d); 
 static void h_tr4(x86_cpu *c, const dins *d) { tr_log2(c, 4); tr_orig[4](c, d); }
 static void h_tr5(x86_cpu *c, const dins *d) { tr_log2(c, 5); tr_orig[5](c, d); }
 static void h_tr6(x86_cpu *c, const dins *d) { tr_log2(c, 6); tr_orig[6](c, d); }
+
+/* ---- v42: display-list renderer tracepoints ----
+ *  k=7  0x457e37: the list's x origin offset has just been computed in eax (= [list+0x48] + [list+0x38]); edi = list object
+ *  k=8  0x4580d6: the call that draws one sprite: esi = sprite instance (x word at +0x18, y word at +0x1a), [ebp-0x1c]/[ebp-0x2c] = x/y offsets already added */
+static void tr_log3(x86_cpu *c, int k) {
+    if (k == 7) {
+        uint32_t o = c->r[EDI];
+        uint64_t h = 7 * 0x9E3779B97F4A7C15ull ^ (uint64_t)c->r[EAX] * 31 ^ (uint64_t)rd(o + 0x38, 4) * 131 ^ (uint64_t)rd(o + 0x48, 4) * 1031 ^ (uint64_t)o * 7 ^ (uint64_t)rd(o + 0x20, 4) * 8191 ^ (uint64_t)rd(o + 0x28, 4) * 65537;
+        if (!tr_once(h)) return;
+        fprintf(stderr, "[trace] ListOrigin list=%08x xoff=%d  +38=%d +3c=%d +48=%d +4c=%d  rect=%d,%d,%d,%d  w5c=%d w64=%d w68=%d flags34=%02x\n", o, (int)c->r[EAX],
+                (int)rd(o + 0x38, 4), (int)rd(o + 0x3c, 4), (int)rd(o + 0x48, 4), (int)rd(o + 0x4c, 4), (int)rd(o + 0x20, 4), (int)rd(o + 0x24, 4), (int)rd(o + 0x28, 4), (int)rd(o + 0x2c, 4),
+                (int)rd(o + 0x5c, 4), (int)rd(o + 0x64, 4), (int)rd(o + 0x68, 4), rd(o + 0x34, 1));
+    } else if (k == 8) {
+        if (tr_frames() >= tr_sprite_until) return;
+        uint32_t e = c->r[ESI], bp = c->r[EBP];
+        int xo = (int)rd(bp - 0x1c, 4), yo = (int)rd(bp - 0x2c, 4), x = (int16_t)rd(e + 0x18, 2), y = (int16_t)rd(e + 0x1a, 2);
+        uint64_t h = 8 * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)x * 31 ^ (uint64_t)(uint32_t)y * 131 ^ (uint64_t)(uint32_t)xo * 1031 ^ (uint64_t)e * 7;
+        if (!tr_once(h)) return;
+        fprintf(stderr, "[trace] SpriteAt  inst=%08x x=%d y=%d (xoff=%d yoff=%d already added)  w1c=%d w1e=%d\n", e, x, y, xo, yo, (int)rd(e + 0x1c, 2), (int)rd(e + 0x1e, 2));
+    }
+}
+static void h_tr7(x86_cpu *c, const dins *d) { tr_log3(c, 7); tr_orig[7](c, d); }
+static void h_tr8(x86_cpu *c, const dins *d) { tr_log3(c, 8); tr_orig[8](c, d); }
 /* ---- 2D draw tracer: every 2D element goes through the method at vtable+0x8c of the object at 0x48e940:
  * x in ebx, y in ecx, sprite in edx, scale float at [esp].  Distinct (call site, x, y, sprite, scale) are counted
  * while a profile window runs, so the code that draws a dialog and the x it uses can be read from the log. */
@@ -231,6 +254,8 @@ static void fill_hook(uint32_t eip, dins *d) {
         else if (eip == 0x410843) { tr_orig[4] = d->fn; d->fn = h_tr4; }
         else if (eip == 0x458fc5) { tr_orig[5] = d->fn; d->fn = h_tr5; }
         else if (eip == 0x41085b) { tr_orig[6] = d->fn; d->fn = h_tr6; }
+        else if (eip == 0x457e37) { tr_orig[7] = d->fn; d->fn = h_tr7; }
+        else if (eip == 0x4580d6) { tr_orig[8] = d->fn; d->fn = h_tr8; }
     }
     if (eip == 0x46b85e && d->fn == h_mov8_mr) d->fn = h_fill8;
     else if (eip == 0x46b847 && d->fn == h_mov_mr) d->fn = h_fill32;
