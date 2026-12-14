@@ -35,6 +35,7 @@ void x86_stop(x86_cpu *c, const char *fmt, ...);
 int  x86_step(x86_cpu *c);
 void x86_run(x86_cpu *c, uint64_t budget);   /* fast path: runs up to `budget` instructions */
 void x86_flush_flags(x86_cpu *c);
+extern int mxt_trace;       /* 1 = log text-layout calls (mxt_trace_on exists in the game folder) */
 extern int mxt_new_hooks;   /* 0 = leave the race hooks (texture block, slot scan) off: create mxt_hooks_off in the game folder */
 extern uint64_t x86_slow_hist[768];   /* how often each opcode took the slow (reference) path: [op], [256+op] = 0f op, [512+op] = 66-prefixed op */
 void x86_icache_invalidate(uint32_t addr, uint32_t len);   /* call if game code was modified */                    /* 0 = ok, nonzero = stopped */

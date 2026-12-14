@@ -127,7 +127,42 @@ static void h_scan(x86_cpu *c, const dins *d) {   /* 0x457f31 */
     c->icount += 14 * (uint64_t)k - 1;
     c->eip = leave ? 0x4586cb : 0x457f31;
 }
+
+/* ---- layout tracer (debug only; armed when the file mxt_trace_on exists in the game folder; zero cost otherwise) ----
+ * Logs each DISTINCT call of the game's SetRect (0x455720), text-line add (0x456cd0) and text-line draw (0x4577f0) with their arguments,
+ * the text box rectangle and the caller, so dialog placement (centre of the text box) can be traced without the game's data files. */
+int mxt_trace = 0;
+static hfn tr_orig[3]; static uint64_t tr_seen[1024]; static int tr_nseen, tr_lines;
+static int tr_once(uint64_t h) {
+    for (int i = 0; i < tr_nseen; i++) if (tr_seen[i] == h) return 0;
+    if (tr_nseen < 1024) tr_seen[tr_nseen++] = h;
+    return tr_lines++ < 2500;
+}
+static void tr_str(uint32_t p, char *out, int n) {
+    int i = 0; for (; i < n - 1; i++) { uint8_t ch = (uint8_t)rd(p + (uint32_t)i, 1); if (ch < 32 || ch > 126) break; out[i] = (char)ch; } out[i] = 0;
+}
+static void tr_log(x86_cpu *c, int k) {
+    uint32_t sp = c->r[ESP], ret = rd(sp, 4), a1 = rd(sp + 4, 4), a2 = rd(sp + 8, 4), a3 = rd(sp + 12, 4);
+    uint64_t h = (uint64_t)k * 0x9E3779B97F4A7C15ull ^ c->r[EAX] * 31ull ^ (uint64_t)c->r[EDX] * 131ull ^ (uint64_t)c->r[EBX] * 1031ull ^ (uint64_t)c->r[ECX] * 8191ull ^ (uint64_t)a1 * 65537ull ^ (uint64_t)ret * 7ull;
+    if (k == 1) { h ^= (uint64_t)rd(c->r[EAX], 4) * 17ull ^ (uint64_t)rd(c->r[EAX] + 8, 4) * 19ull; h ^= 0x5555; }
+    if (!tr_once(h)) return;
+    char t[48]; t[0] = 0;
+    if (k == 0)
+        fprintf(stderr, "[trace] SetRect   ret=%08x rect=%08x x0=%d y0=%d x1=%d y1=%d\n", ret, c->r[EAX], (int)c->r[EDX], (int)c->r[EBX], (int)c->r[ECX], (int)a1);
+    else if (k == 1) { tr_str(c->r[EDX], t, sizeof t);
+        fprintf(stderr, "[trace] LineAdd   ret=%08x box=%08x [x0=%d y0=%d x1=%d y1=%d] wrap=%u text=\"%s\"\n", ret, c->r[EAX], (int)rd(c->r[EAX], 4), (int)rd(c->r[EAX] + 4, 4), (int)rd(c->r[EAX] + 8, 4), (int)rd(c->r[EAX] + 12, 4), c->r[EBX] & 0xff, t); }
+    else
+        fprintf(stderr, "[trace] LineDraw  ret=%08x box=%08x [x0=%d y0=%d x1=%d y1=%d] eax=%08x edx=%08x ebx=%08x ecx=%08x stk=%d,%d,%d\n", ret, c->r[EAX], (int)rd(c->r[EAX], 4), (int)rd(c->r[EAX] + 4, 4), (int)rd(c->r[EAX] + 8, 4), (int)rd(c->r[EAX] + 12, 4), c->r[EAX], c->r[EDX], c->r[EBX], c->r[ECX], (int)a1, (int)a2, (int)a3);
+}
+static void h_tr0(x86_cpu *c, const dins *d) { tr_log(c, 0); tr_orig[0](c, d); }
+static void h_tr1(x86_cpu *c, const dins *d) { tr_log(c, 1); tr_orig[1](c, d); }
+static void h_tr2(x86_cpu *c, const dins *d) { tr_log(c, 2); tr_orig[2](c, d); }
 static void fill_hook(uint32_t eip, dins *d) {
+    if (mxt_trace) {
+        if (eip == 0x455720) { tr_orig[0] = d->fn; d->fn = h_tr0; }
+        else if (eip == 0x456cd0) { tr_orig[1] = d->fn; d->fn = h_tr1; }
+        else if (eip == 0x4577f0) { tr_orig[2] = d->fn; d->fn = h_tr2; }
+    }
     if (eip == 0x46b85e && d->fn == h_mov8_mr) d->fn = h_fill8;
     else if (eip == 0x46b847 && d->fn == h_mov_mr) d->fn = h_fill32;
     else if (eip == 0x45ab3c) { orig_zf = d->fn; d->fn = h_zfill; }

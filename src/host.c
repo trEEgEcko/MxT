@@ -185,7 +185,9 @@ static void *game_thread(void *arg) {
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
       mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir);
       { char hp[1100]; snprintf(hp, sizeof hp, "%s/mxt_hooks_off", dir);
-        if (access(hp, F_OK) == 0) { mxt_new_hooks = 0; fprintf(stderr, "[hooks] race hooks OFF (mxt_hooks_off exists)\n"); } } }
+        if (access(hp, F_OK) == 0) { mxt_new_hooks = 0; fprintf(stderr, "[hooks] race hooks OFF (mxt_hooks_off exists)\n"); }
+        snprintf(hp, sizeof hp, "%s/mxt_trace_on", dir);
+        if (access(hp, F_OK) == 0) { mxt_trace = 1; fprintf(stderr, "[trace] layout tracer ON (mxt_trace_on exists)\n"); } } }
     if (mxt_hle_init(&in)) { snprintf(stop_text, sizeof stop_text, "hle init failed"); goto done; }
     void *s = mmap((void *)(uintptr_t)STACK_BASE, STACK_SIZE, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -284,7 +286,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v38)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v39-trace)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
