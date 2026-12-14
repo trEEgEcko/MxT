@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""verify_dialog_patch.py MANXTT.EXE - checks that every byte the v43 dialog-centring patches expect is present in the exe (run on the user's exe)."""
+import sys
+d = open(sys.argv[1], 'rb').read()
+off = lambda va: va - 0x410000 + 0x400
+sites = [(0x411044, b'\xa1'), (0x411045, b'\x60\xe9\x48\x00')] + [(v, b'\x40\x01') for v in (0x42e4d6, 0x42e507, 0x42e578, 0x42e5a9, 0x42e5e9, 0x42e635, 0x42e667)]
+bad = [hex(v) for v, o in sites if d[off(v):off(v) + len(o)] != o]
+print("OK: all %d sites match" % len(sites) if not bad else "MISMATCH at " + ", ".join(bad)); sys.exit(1 if bad else 0)

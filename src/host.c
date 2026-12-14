@@ -41,7 +41,7 @@ static int apply_group(const char *name, const mxt_patch *p, int count) {
     fprintf(stderr, "[patch] %s applied (%d sites)\n", name, count);
     return 1;
 }
-static void apply_inmem_patches(void) {
+static void apply_inmem_patches(const char *exe) {
     static const mxt_patch wide[] = {   /* mode request width 640 -> 1024 */
         {0x411ebb, 2, {0x80,0x02}, {0x00,0x04}}, {0x411ed8, 2, {0x80,0x02}, {0x00,0x04}}, {0x412b59, 2, {0x80,0x02}, {0x00,0x04}},
         {0x412dc0, 2, {0x80,0x02}, {0x00,0x04}}, {0x412ddd, 2, {0x80,0x02}, {0x00,0x04}},
@@ -54,6 +54,19 @@ static void apply_inmem_patches(void) {
         {0x439172, 2, {0x48,0x01}, {0x58,0x00}}, {0x4391bd, 2, {0x48,0x01}, {0x58,0x00}} };
     apply_group("wide 1024x480 + Hor+", wide, (int)(sizeof wide / sizeof wide[0]));
     apply_group("lap panel move", hud, (int)(sizeof hud / sizeof hud[0]));
+    /* Dialog centring. The game centres dialogs for a 640x480 screen; the wide patch made the screen 1024 wide, so they ended up off-centre:
+     *  - frontend message window (main-menu EXIT dialog): each line is centred on the screen width W=[0x48e960] (1024 now) at 0x411044, but the frontend
+     *    is laid out in the left 640 columns (shown centred by the app) -> centre on 640 instead.   mov eax,[0x48e960] -> mov eax,640
+     *  - in-race pause / quit menu (function 0x42e440): seven sprite draws use the centre x=320 (mov ebx,0x140) -> 512 = centre of the 1024 picture. */
+    static const mxt_patch dlg_menu[] = { {0x411044, 1, {0xa1}, {0xb8}}, {0x411045, 4, {0x60,0xe9,0x48,0x00}, {0x80,0x02,0x00,0x00}} };
+    static const mxt_patch dlg_race[] = {
+        {0x42e4d6, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e507, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e578, 2, {0x40,0x01}, {0x00,0x02}},
+        {0x42e5a9, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e5e9, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e635, 2, {0x40,0x01}, {0x00,0x02}},
+        {0x42e667, 2, {0x40,0x01}, {0x00,0x02}} };
+    char off[1100]; snprintf(off, sizeof off, "%s", exe); { char *sl = strrchr(off, '/'); if (sl) strcpy(sl, "/mxt_dlg_off"); else strcpy(off, "mxt_dlg_off"); }
+    if (access(off, F_OK) == 0) { fprintf(stderr, "[patch] dialog centring OFF (mxt_dlg_off exists)\n"); return; }
+    apply_group("dialog centre (menu)", dlg_menu, (int)(sizeof dlg_menu / sizeof dlg_menu[0]));
+    apply_group("dialog centre (race pause/quit)", dlg_race, (int)(sizeof dlg_race / sizeof dlg_race[0]));
 }
 
 
@@ -181,7 +194,7 @@ static void *game_thread(void *arg) {
     mxt_pe_info in;
     int rc = mxt_pe_load(exe, &in);
     if (rc) { snprintf(stop_text, sizeof stop_text, "load failed: %s", mxt_pe_strerror(rc)); goto done; }
-    apply_inmem_patches();
+    apply_inmem_patches(exe);
     { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
       mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir);
@@ -287,7 +300,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v42-trace)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v43)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
