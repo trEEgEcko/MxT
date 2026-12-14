@@ -131,8 +131,10 @@ static void h_scan(x86_cpu *c, const dins *d) {   /* 0x457f31 */
 /* ---- layout tracer (debug only; armed when the file mxt_trace_on exists in the game folder; zero cost otherwise) ----
  * Logs each DISTINCT call of the game's SetRect (0x455720), text-line add (0x456cd0) and text-line draw (0x4577f0) with their arguments,
  * the text box rectangle and the caller, so dialog placement (centre of the text box) can be traced without the game's data files. */
+extern uint32_t mxt_frames __attribute__((weak));   /* defined in com.c; weak so tests that link x86.c alone still build */
+static uint32_t tr_frames(void) { return &mxt_frames ? mxt_frames : 0; }
 int mxt_trace = 0;
-static hfn tr_orig[3]; static uint64_t tr_seen[1024]; static int tr_nseen, tr_lines;
+static hfn tr_orig[8]; static uint64_t tr_seen[1024]; static int tr_nseen, tr_lines; static uint32_t tr_sprite_until;
 static int tr_once(uint64_t h) {
     for (int i = 0; i < tr_nseen; i++) if (tr_seen[i] == h) return 0;
     if (tr_nseen < 1024) tr_seen[tr_nseen++] = h;
@@ -145,6 +147,7 @@ static void tr_log(x86_cpu *c, int k) {
     uint32_t sp = c->r[ESP], ret = rd(sp, 4), a1 = rd(sp + 4, 4), a2 = rd(sp + 8, 4), a3 = rd(sp + 12, 4);
     uint64_t h = (uint64_t)k * 0x9E3779B97F4A7C15ull ^ c->r[EAX] * 31ull ^ (uint64_t)c->r[EDX] * 131ull ^ (uint64_t)c->r[EBX] * 1031ull ^ (uint64_t)c->r[ECX] * 8191ull ^ (uint64_t)a1 * 65537ull ^ (uint64_t)ret * 7ull;
     if (k == 1) { h ^= (uint64_t)rd(c->r[EAX], 4) * 17ull ^ (uint64_t)rd(c->r[EAX] + 8, 4) * 19ull; h ^= 0x5555; }
+    if (k == 1) tr_sprite_until = tr_frames() + 240;   /* a dialog is being laid out: record the sprites drawn in the next ~240 frames */
     if (!tr_once(h)) return;
     char t[48]; t[0] = 0;
     if (k == 0)
@@ -157,6 +160,37 @@ static void tr_log(x86_cpu *c, int k) {
 static void h_tr0(x86_cpu *c, const dins *d) { tr_log(c, 0); tr_orig[0](c, d); }
 static void h_tr1(x86_cpu *c, const dins *d) { tr_log(c, 1); tr_orig[1](c, d); }
 static void h_tr2(x86_cpu *c, const dins *d) { tr_log(c, 2); tr_orig[2](c, d); }
+
+/* ---- v41: dialog placement tracepoints (armed by mxt_trace_on; sprites only for ~240 frames after a text line is added) ----
+ *  k=3 sprite draw entry 0x46b4b0 (eax = sprite descriptor: size w/h, pos +0x20/+0x24, screen pos +0x28/+0x2c, scroll +0x38/+0x3c, origin +0x40/+0x44)
+ *  k=4 window x-origin store 0x410843 (eax = value, edx = window object)      k=6 window y-origin store 0x41085b
+ *  k=5 viewport maths 0x458fc5 (edx = object)  */
+static void tr_log2(x86_cpu *c, int k) {
+    uint32_t ret = rd(c->r[ESP], 4);
+    if (k == 3) {
+        if (tr_frames() >= tr_sprite_until) return;
+        uint32_t d = c->r[EAX];
+        uint64_t h = 3 * 0x9E3779B97F4A7C15ull ^ (uint64_t)rd(d + 0x20, 4) * 31 ^ (uint64_t)rd(d + 0x24, 4) * 131 ^ (uint64_t)rd(d + 0x28, 4) * 1031 ^ (uint64_t)rd(d + 0x2c, 4) * 8191 ^ (uint64_t)rd(d + 0x40, 4) * 65537 ^ (uint64_t)rd(d + 0x1c, 2) * 7 ^ (uint64_t)ret;
+        if (!tr_once(h)) return;
+        fprintf(stderr, "[trace] Sprite    ret=%08x desc=%08x w=%u h=%u flags=%04x pos=%d,%d scr=%d,%d scroll=%d,%d origin=%d,%d\n", ret, d, rd(d + 0x1c, 2), rd(d + 0x1e, 2), rd(d + 0x14, 2),
+                (int)rd(d + 0x20, 4), (int)rd(d + 0x24, 4), (int)rd(d + 0x28, 4), (int)rd(d + 0x2c, 4), (int)rd(d + 0x38, 4), (int)rd(d + 0x3c, 4), (int)rd(d + 0x40, 4), (int)rd(d + 0x44, 4));
+    } else if (k == 4 || k == 6) {
+        uint64_t h = (uint64_t)k * 0x9E3779B97F4A7C15ull ^ c->r[EAX] * 31ull ^ c->r[EDX] * 131ull ^ (uint64_t)rd(0x48e958, 4) * 7 ^ (uint64_t)rd(0x48e98c, 4) * 13;
+        if (!tr_once(h)) return;
+        fprintf(stderr, "[trace] WinOrigin%c obj=%08x value=%d  g958=%d W=%d H=%d W2=%d H2=%d\n", k == 4 ? 'X' : 'Y', c->r[EDX], (int)c->r[EAX], (int)rd(0x48e958, 4),
+                (int)rd(0x48e960, 4), (int)rd(0x48e964, 4), (int)rd(0x48e98c, 4), (int)rd(0x48e990, 4));
+    } else if (k == 5) {
+        uint32_t o = c->r[EDX];
+        uint64_t h = 5 * 0x9E3779B97F4A7C15ull ^ (uint64_t)rd(o + 0x20, 4) * 31 ^ (uint64_t)rd(o + 0x24, 4) * 131 ^ (uint64_t)rd(o + 0x40, 4) * 1031 ^ (uint64_t)rd(o + 0x44, 4) * 8191 ^ (uint64_t)rd(o + 0x38, 4) * 65537;
+        if (!tr_once(h)) return;
+        fprintf(stderr, "[trace] Viewport  obj=%08x pos=%d,%d scroll=%d,%d origin=%d,%d o48=%d o4c=%d\n", o, (int)rd(o + 0x20, 4), (int)rd(o + 0x24, 4), (int)rd(o + 0x38, 4), (int)rd(o + 0x3c, 4),
+                (int)rd(o + 0x40, 4), (int)rd(o + 0x44, 4), (int)rd(o + 0x48, 4), (int)rd(o + 0x4c, 4));
+    }
+}
+static void h_tr3(x86_cpu *c, const dins *d) { tr_log2(c, 3); tr_orig[3](c, d); }
+static void h_tr4(x86_cpu *c, const dins *d) { tr_log2(c, 4); tr_orig[4](c, d); }
+static void h_tr5(x86_cpu *c, const dins *d) { tr_log2(c, 5); tr_orig[5](c, d); }
+static void h_tr6(x86_cpu *c, const dins *d) { tr_log2(c, 6); tr_orig[6](c, d); }
 /* ---- 2D draw tracer: every 2D element goes through the method at vtable+0x8c of the object at 0x48e940:
  * x in ebx, y in ecx, sprite in edx, scale float at [esp].  Distinct (call site, x, y, sprite, scale) are counted
  * while a profile window runs, so the code that draws a dialog and the x it uses can be read from the log. */
@@ -193,6 +227,10 @@ static void fill_hook(uint32_t eip, dins *d) {
         if (eip == 0x455720) { tr_orig[0] = d->fn; d->fn = h_tr0; }
         else if (eip == 0x456cd0) { tr_orig[1] = d->fn; d->fn = h_tr1; }
         else if (eip == 0x4577f0) { tr_orig[2] = d->fn; d->fn = h_tr2; }
+        else if (eip == 0x46b4b0) { tr_orig[3] = d->fn; d->fn = h_tr3; }
+        else if (eip == 0x410843) { tr_orig[4] = d->fn; d->fn = h_tr4; }
+        else if (eip == 0x458fc5) { tr_orig[5] = d->fn; d->fn = h_tr5; }
+        else if (eip == 0x41085b) { tr_orig[6] = d->fn; d->fn = h_tr6; }
     }
     if (eip == 0x46b85e && d->fn == h_mov8_mr) d->fn = h_fill8;
     else if (eip == 0x46b847 && d->fn == h_mov_mr) d->fn = h_fill32;
