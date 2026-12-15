@@ -84,12 +84,47 @@ static int test_scan(int n) {
     printf("scan: %d cases with skipped slots\n", used);
     return bad;
 }
+
+/* v48: perspective-texture 16-pixel block (0x46e5b5 .. 0x46e6c3): hook vs reference on random registers, frame variables, texture and x87 state */
+static int test_persp(int n) {
+    int bad = 0;
+    static uint8_t m0[0x3100 + 0x900 + 0x40], mA[sizeof m0], mB[sizeof m0];
+    for (uint32_t i = 0; i < 0x200000; i += 4) wr4(0x20000000u + i, rnd());   /* texture: every 64K page a random base can point at */
+    for (int it = 0; it < n; it++) {
+        x86_cpu a; memset(&a, 0, sizeof a); a.eflags = 0x202; a.fcw = 0x37f; a.fp_top = (int)(rnd() % 8);
+        for (int k = 0; k < 8; k++) a.st[k] = ((double)(int32_t)rnd()) / (double)(1u << (rnd() % 24));
+        uint32_t ebp = FRM + 0x400; a.r[EBP] = ebp;
+        for (uint32_t i = 0; i < 0x800; i += 4) wr4(FRM + i, rnd());
+        wr4(ebp - 0xa0, rnd()); wr4(ebp - 0x9c, rnd());
+        uint32_t dest = DST + 0x1000 + ((rnd() % 0x2000) & ~3u); wr4(ebp - 0x48, dest);
+        float f = (rnd() & 1) ? 65536.0f : (float)(int32_t)rnd() / 4096.0f; memcpy((void *)(uintptr_t)0x493650, &f, 4);
+        a.r[EAX] = rnd(); a.r[ECX] = rnd(); a.r[EDX] = rnd(); a.r[ESI] = rnd() ^ (rnd() << 16); a.r[EDI] = rnd(); a.r[ESP] = rnd();
+        a.r[EBX] = ((0x2000u + rnd() % 0x20u) << 16) | (rnd() & 0xffff);
+        if (rnd() % 4 == 0) a.r[ESI] &= 0x0000ffffu;
+        if (rnd() % 4 == 0) { a.r[ECX] |= 0xff; a.r[EDX] |= 0xff; }       /* provoke carries */
+        a.eip = 0x46e5b5;
+        x86_cpu b = a;
+        memcpy(m0, (void *)(uintptr_t)(DST + 0x1000 - 0x40), 0x3100); memcpy(m0 + 0x3100, (void *)(uintptr_t)FRM, 0x800); memcpy(m0 + 0x3900, (void *)(uintptr_t)0x493650, 0x40);
+        x86_run(&a, 1);
+        memcpy(mA, (void *)(uintptr_t)(DST + 0x1000 - 0x40), 0x3100); memcpy(mA + 0x3100, (void *)(uintptr_t)FRM, 0x800); memcpy(mA + 0x3900, (void *)(uintptr_t)0x493650, 0x40);
+        memcpy((void *)(uintptr_t)(DST + 0x1000 - 0x40), m0, 0x3100); memcpy((void *)(uintptr_t)FRM, m0 + 0x3100, 0x800); memcpy((void *)(uintptr_t)0x493650, m0 + 0x3900, 0x40);
+        int steps = 0; while (b.eip != 0x46e6c3 && steps++ < 1000) x86_step(&b);
+        memcpy(mB, (void *)(uintptr_t)(DST + 0x1000 - 0x40), 0x3100); memcpy(mB + 0x3100, (void *)(uintptr_t)FRM, 0x800); memcpy(mB + 0x3900, (void *)(uintptr_t)0x493650, 0x40);
+        int ok = same("persp", &a, &b, it);
+        if (memcmp(mA, mB, sizeof mA)) { printf("persp #%d: memory differs\n", it); ok = 0; }
+        if (memcmp(a.st, b.st, sizeof a.st) || a.fp_top != b.fp_top || a.fsw != b.fsw) { printf("persp #%d: x87 state differs (top %d/%d)\n", it, a.fp_top, b.fp_top); ok = 0; }
+        x86_flush_flags(&a); x86_flush_flags(&b);
+        if ((a.eflags & 0x8d5) != (b.eflags & 0x8d5)) { printf("persp #%d: eflags hook %03x ref %03x\n", it, a.eflags & 0x8d5, b.eflags & 0x8d5); ok = 0; }
+        if (!ok) { if (++bad > 5) return bad; }
+    }
+    return bad;
+}
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s MANXTT.EXE [n]\n", argv[0]); return 2; }
     mxt_pe_info in; int rc = mxt_pe_load(argv[1], &in); if (rc) { fprintf(stderr, "load failed %d\n", rc); return 2; }
     int n = argc > 2 ? atoi(argv[2]) : 2000;
     map(TEX, 0x1000000); map(DST, 0x400000);
-    int bad = test_span(n) + test_scan(n);
+    int bad = test_span(n) + test_scan(n) + test_persp(n);
     printf(bad ? "FAIL\n" : "ALL OK\n");
     return bad != 0;
 }
