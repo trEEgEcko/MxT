@@ -181,6 +181,7 @@ static void pf_top(const char *title, uint32_t *ad, uint32_t *ct, int size, int 
     fprintf(stderr, "[prof] %s\n", title);
     for (int i = 0; i < n && i < lim; i++) fprintf(stderr, "[prof]   %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / (pf_total ? pf_total : 1));
 }
+static void tp_report(void);
 static void prof_report(void) {
     mxt_trace_draw = 0; mxt_draw_report();
     fprintf(stderr, "[prof] === %u samples (%u in API/HLE) ===\n", pf_total, pf_api);
@@ -209,6 +210,55 @@ static void prof_report(void) {
     pf_top("hottest single addresses", pf_addr, pf_cnt, 65536, 24);
     pf_top("callers (return address, 1 level)", pr_addr, pr_cnt, 32768, 16);
     pf_top("callers (2 levels up)", pr2_addr, pr2_cnt, 32768, 16);
+    tp_report();
+}
+
+
+/* ---- v49: TIME-based profile.  The [prof] block list above counts dispatches (a native hook counts as one), so it cannot say where the time goes.
+ * This sampler thread wakes every ~0.5 ms during the PROF window and records what the game thread is doing right now: guest code (256-byte block /
+ * single address of the instruction that started last, a hook is charged to its first address), an API/HLE call (by name), or the host's own per-frame
+ * snapshot work (8-bit -> ARGB copy for the UI). */
+static volatile int tp_run, tp_host;
+static pthread_t tp_th; static int tp_th_ok;
+static uint32_t tp_n, tp_nhost, tp_napi, tp_ncode, tp_nother, tp_bucket[4096], tp_apic[2048], tp_addr[16384], tp_cnt[16384];
+static void *tp_thread(void *arg) {
+    (void)arg;
+    while (tp_run) {
+        struct timespec ts = { 0, 500000 }; nanosleep(&ts, 0);
+        const x86_cpu *cc = crash_cpu; if (!cc || !tp_run) continue;
+        tp_n++;
+        if (tp_host) { tp_nhost++; continue; }
+        uint32_t e = cc->last_eip;
+        if (e >= HLE_BASE) { tp_napi++; uint32_t i = (e - HLE_BASE) / 4; if (i < 2048) tp_apic[i]++; }
+        else if (pf_incode(e)) { tp_ncode++; tp_bucket[(e - 0x410000) >> 8]++; pf_hist(tp_addr, tp_cnt, 0x3fff, e); }
+        else tp_nother++;
+    }
+    return 0;
+}
+static void tp_start(void) {
+    memset(tp_bucket, 0, sizeof tp_bucket); memset(tp_apic, 0, sizeof tp_apic); memset(tp_addr, 0, sizeof tp_addr); memset(tp_cnt, 0, sizeof tp_cnt);
+    tp_n = tp_nhost = tp_napi = tp_ncode = tp_nother = 0; tp_host = 0; tp_run = 1;
+    tp_th_ok = pthread_create(&tp_th, 0, tp_thread, 0) == 0; if (!tp_th_ok) tp_run = 0;
+}
+static void tp_report(void) {
+    if (!tp_th_ok) return;
+    tp_run = 0; pthread_join(tp_th, 0); tp_th_ok = 0;
+    double n = tp_n ? (double)tp_n : 1;
+    fprintf(stderr, "[tprof] === %u time samples (0.5 ms): guest code %.1f%%, API/HLE %.1f%%, host frame snapshot %.1f%%, other %.1f%% ===\n", tp_n,
+            100.0 * tp_ncode / n, 100.0 * tp_napi / n, 100.0 * tp_nhost / n, 100.0 * tp_nother / n);
+    static uint64_t v[16384]; int k = 0;
+    for (int i = 0; i < 4096; i++) if (tp_bucket[i]) v[k++] = ((uint64_t)tp_bucket[i] << 32) | (0x410000u + (uint32_t)i * 256);
+    qsort(v, k, sizeof v[0], pf_cmp);
+    fprintf(stderr, "[tprof] hottest 256-byte blocks (time)\n");
+    for (int i = 0; i < k && i < 20; i++) fprintf(stderr, "[tprof]   %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / n);
+    k = 0; for (int i = 0; i < 2048; i++) if (tp_apic[i]) v[k++] = ((uint64_t)tp_apic[i] << 32) | (uint32_t)i;
+    qsort(v, k, sizeof v[0], pf_cmp);
+    fprintf(stderr, "[tprof] API/HLE time by call\n");
+    for (int i = 0; i < k && i < 12; i++) fprintf(stderr, "[tprof]   %-32s %5.1f%%\n", mxt_hle_name((uint32_t)v[i]), 100.0 * (v[i] >> 32) / n);
+    k = 0; for (int i = 0; i < 16384; i++) if (tp_cnt[i]) v[k++] = ((uint64_t)tp_cnt[i] << 32) | tp_addr[i];
+    qsort(v, k, sizeof v[0], pf_cmp);
+    fprintf(stderr, "[tprof] hottest single addresses (time)\n");
+    for (int i = 0; i < k && i < 16; i++) fprintf(stderr, "[tprof]   %08x  %5.1f%%\n", (uint32_t)v[i], 100.0 * (v[i] >> 32) / n);
 }
 
 static void *game_thread(void *arg) {
@@ -258,7 +308,7 @@ static void *game_thread(void *arg) {
         if (!pf_on && prof_req) {
             prof_req = 0; memset(pf_addr, 0, sizeof pf_addr); memset(pf_cnt, 0, sizeof pf_cnt); memset(pf_bucket, 0, sizeof pf_bucket);
             memset(pr_addr, 0, sizeof pr_addr); memset(pr_cnt, 0, sizeof pr_cnt); memset(pr2_addr, 0, sizeof pr2_addr); memset(pr2_cnt, 0, sizeof pr2_cnt);
-            memcpy(pf_slow0, x86_slow_hist, sizeof pf_slow0); mxt_draw_clear(); mxt_trace_draw = 1; pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1;
+            memcpy(pf_slow0, x86_slow_hist, sizeof pf_slow0); mxt_draw_clear(); mxt_trace_draw = 1; pf_total = pf_api = 0; struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0); pf_end = t0.tv_sec + t0.tv_nsec / 1e9 + 12.0; pf_on = 1; tp_start();
             fprintf(stderr, "[prof] sampling for 12 s (racing=%d)\n", racing);
         }
         x86_run(&c, pf_on ? 211 : 4096);
@@ -266,7 +316,7 @@ static void *game_thread(void *arg) {
             if (t1.tv_sec + t1.tv_nsec / 1e9 >= pf_end) { prof_report(); pf_on = 0; } }
         { uint32_t e = c.eip; if (e >= 0x46c8acu && e < 0x46d000u) race_hits++; }   /* texture mapper: only the race uses it */
         if (mxt_frames != last) {                 /* a new frame: take a snapshot for the UI thread */
-            last = mxt_frames;
+            last = mxt_frames; tp_host = 1;
             if (race_hits > 20) { if (race_score < 20) race_score++; } else if (race_score > 0) race_score--;
             int old_racing = racing, strip_nb = -1;
             race_hits = 0; int rc = race_score >= 3;   /* local: the UI thread must never see this intermediate guess */
@@ -301,7 +351,7 @@ static void *game_thread(void *arg) {
               double dt = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9;
               if (dt >= 5.0) { { uint32_t hu, hf, ht; int ns, nd; mxt_heap_stats(&hu, &hf, &ht); mxt_com_counts(&ns, &nd);
                 fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d, bpp=%u, blt=%u lock=%u flip=%u | heap %uK/%uK (free %uK) surf=%d dsb=%d\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb, mxt_disp_bpp_now(), mxt_st_blt, mxt_st_lock, mxt_st_flip, hu, ht, hf, ns, nd); } mxt_st_blt = mxt_st_lock = mxt_st_flip = 0; t0 = t1; f0 = mxt_frames; } }
-        }
+        tp_host = 0; }
     }
     crash_armed = 0;
     }
@@ -322,7 +372,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v48)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v49)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

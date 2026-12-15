@@ -253,24 +253,27 @@ void mxt_draw_report(void) {
     }
 }
 
-/* ---- v48: native 16-pixel block of the PERSPECTIVE texture mapper (0x46e5b5..0x46e6c2, 119 instructions, 6 of them x87).
- * Generated transliteration of the integer part (src/x86_persp.inc, tools/gen_persp_hook.py); the 6 x87 instructions that are interleaved with it
- * touch only FPU state and the globals 0x493650/0x493658, never anything the integer part reads or writes, so they run first through the
- * reference interpreter.  Flags after the block are those of the last adc (lazy).  Instruction count is exact (hook_test checks it).
- * Only installed when the 270 bytes of the block match the known game code (CRC) and mxt_hooks_off does not exist. */
+/* ---- v48: native 16-pixel blocks of the texture mappers (race profile: ~60% of all instructions).  src/x86_persp.inc is GENERATED from the
+ * game code by tools/gen_span_hooks.py: three straight-line blocks (0x46e5b5 perspective block with 6 interleaved x87 instructions; 0x46cddc and
+ * 0x46cec0, the 104-instruction blocks of the second mapper).  Each hook reproduces registers, memory, carry chain, lazy flags, x87 effects and the
+ * instruction count exactly (tests/hook_test.c).  A hook is installed only when the CRC32 of the block's code bytes matches the known game, and
+ * all of them are off with the other race hooks (file mxt_hooks_off in the game folder). */
 #include "x86_persp.inc"
-static void h_persp16(x86_cpu *c, const dins *d) {
-    (void)d;
-    for (int i = 0; i < PERSP_NFPU; i++) { c->eip = persp_fpu[i]; if (x86_step(c)) return; }
-    uint32_t F[5]; persp_body(c, c->r, F);
-    c->la = F[0]; c->lb = F[1]; c->lres = F[2]; c->lcf = F[3]; c->lop = F[4];
-    c->icount += PERSP_NINS - 1 - PERSP_NFPU;
-    c->eip = PERSP_END;
+static int span_code_ok(uint32_t first, uint32_t end, uint32_t want) {
+    const uint8_t *p = (const uint8_t *)(uintptr_t)first; uint32_t crc = 0xffffffffu;
+    for (uint32_t i = 0; i < end - first; i++) { crc ^= p[i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u))); }
+    return ~crc == want;
 }
-static int persp_code_ok(void) {
-    const uint8_t *p = (const uint8_t *)(uintptr_t)PERSP_FIRST; uint32_t crc = 0xffffffffu;
-    for (uint32_t i = 0; i < PERSP_END - PERSP_FIRST; i++) { crc ^= p[i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u))); }
-    return ~crc == PERSP_CRC;
+static void span_hook_try(uint32_t eip, dins *d) {
+    static int said[8];
+    for (unsigned i = 0; i < sizeof span_hooks / sizeof span_hooks[0]; i++) {
+        if (span_hooks[i].first != eip) continue;
+        if (span_code_ok(span_hooks[i].first, span_hooks[i].end, span_hooks[i].crc)) {
+            d->fn = span_hooks[i].fn;
+            if (!said[i]) { said[i] = 1; fprintf(stderr, "[hooks] native texture block installed at 0x%x\n", eip); }
+        } else if (!said[i]) { said[i] = 1; fprintf(stderr, "[hooks] texture block at 0x%x differs from the known game: hook NOT installed\n", eip); }
+        return;
+    }
 }
 static void fill_hook(uint32_t eip, dins *d) {
     if (d->fn == h_call_m && d->disp == 0x8c) { d->fn = h_drawtrace; return; }
@@ -293,10 +296,6 @@ static void fill_hook(uint32_t eip, dins *d) {
     else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
     else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
     else if (eip == 0x473cc2) { if (mxt_new_hooks) d->fn = h_span16; }
-    else if (eip == PERSP_FIRST) {
-        static int said;
-        if (mxt_new_hooks) { if (persp_code_ok()) { d->fn = h_persp16; if (!said) { said = 1; fprintf(stderr, "[hooks] perspective 16-pixel block hook installed (0x%x)\n", PERSP_FIRST); } }
-                             else if (!said) { said = 1; fprintf(stderr, "[hooks] perspective block code differs from the known game: hook NOT installed\n"); } }
-    }
+    else if (mxt_new_hooks && (eip == 0x46e5b5 || eip == 0x46cddc || eip == 0x46cec0)) span_hook_try(eip, d);
     else if (eip == 0x457f31) { if (mxt_new_hooks) { orig_scan = d->fn; d->fn = h_scan; } }
 }

@@ -1,0 +1,5 @@
+# v49 (on top of v48) - time-based profiler; v48 final content
+* The v48 log the user sent (mxt_log_1.txt, `[hooks] perspective 16-pixel block hook installed`) came from the FIRST v48 build: only block 0x46e5b5. The final v48 tarball adds 0x46cddc and 0x46cec0 (second mapper loops; log lines `[hooks] native texture block installed at 0x...`). v49 = final v48 + the time profiler below.
+* Why +7% fps only: `[prof]` counts DISPATCHES (x86_run budget 211), a native hook counts as one, so its percentages say nothing about time; per-instruction cost of the x87/setup code is higher than that of the movs/adcs that were replaced.
+* NEW `[tprof]` section at the end of every PROF window (auto 20 s into a race, PROF button, or mxt_prof_now): a sampler thread wakes every ~0.5 ms and records what the game thread is doing: guest code (256-byte blocks and single addresses by last_eip), API/HLE calls by NAME, or the host's per-frame snapshot (8-bit -> ARGB + memcpy, host.c `tp_host`). Header line gives the split guest/API/host-snapshot/other.
+* Use: decide the next hook (or the next fix, e.g. an API that blocks, or the host snapshot) from TIME, not dispatch counts.
