@@ -71,13 +71,15 @@ static void apply_inmem_patches(const char *exe) {
         {0x437117, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}}, {0x4376ca, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}},
         {0x4377ee, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}},
         {0x437070, 4, {0x00,0x00,0xa0,0x43}, {0x00,0x00,0x00,0x44}}, {0x437786, 4, {0x00,0x00,0xa0,0x43}, {0x00,0x00,0x00,0x44}} };
+    /* TIME EXTENSION box: tiny function 0x438750 draws one sprite at (x=200,y=144) (box ~240 wide -> centre 320); +192 -> centred on the 1024 picture. mov ebx,0xc8 at 0x43877d */
+    static const mxt_patch dlg_ext[] = { {0x43877e, 2, {0xc8,0x00}, {0x88,0x01}} };
     char off[1100]; snprintf(off, sizeof off, "%s", exe); { char *sl = strrchr(off, '/'); if (sl) strcpy(sl, "/mxt_dlg_off"); else strcpy(off, "mxt_dlg_off"); }
     if (access(off, F_OK) == 0) { fprintf(stderr, "[patch] dialog centring OFF (mxt_dlg_off exists)\n"); return; }
     apply_group("dialog centre (menu)", dlg_menu, (int)(sizeof dlg_menu / sizeof dlg_menu[0]));
     apply_group("dialog centre (race pause/quit)", dlg_race, (int)(sizeof dlg_race / sizeof dlg_race[0]));
     { char mo[1100]; snprintf(mo, sizeof mo, "%s", exe); char *sl = strrchr(mo, '/'); if (sl) strcpy(sl, "/mxt_msg_off"); else strcpy(mo, "mxt_msg_off");
       if (access(mo, F_OK) == 0) fprintf(stderr, "[patch] race message centring OFF (mxt_msg_off exists)\n");
-      else apply_group("race messages centre", dlg_msg, (int)(sizeof dlg_msg / sizeof dlg_msg[0])); }
+      else { apply_group("race messages centre", dlg_msg, (int)(sizeof dlg_msg / sizeof dlg_msg[0])); apply_group("time extension box", dlg_ext, 1); } }
 }
 
 
@@ -311,7 +313,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v44)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v45)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

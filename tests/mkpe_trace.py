@@ -19,8 +19,11 @@ add(mov(0, 0x440100)); add(mov(2, 0x410100)); add(mov(3, 1)); C(0x456cd0)
 add(mov(0, 0x440000)); C(0x46b4b0)
 add(mov(7, 0x440300)); add(mov(0, 192)); add(mov(5, 0x440800)); C(0x457e37)
 add(mov(6, 0x440500)); C(0x4580d6)
+st(0x440900 + 0x8c, 0x410180)                                                         # vtable[0x8c] -> stub 'ret 4'
+add(mov(6, 0x440900)); add(mov(3, 200)); add(mov(1, 144)); add(mov(2, 0x440500)); add(b'\x6a\x00'); add(b'\xff\x96\x8c\x00\x00\x00')   # call *0x8c(%esi) at x=200,y=144
 add(b'\x6a\x00\xff\x15' + struct.pack('<I', IAT + 8))
-code = (m.ljust(0x100, b'\xcc') + b'ARE YOU SURE\0').ljust(0x300, b'\xcc')
+code = (m.ljust(0x100, b'\xcc') + b'ARE YOU SURE\0').ljust(0x180, b'\xcc') + b'\xc2\x04\x00'
+code = code.ljust(0x300, b'\xcc')
 idata = bytearray(0x200); IR = 0x20000
 struct.pack_into('<5I', idata, 0, IR + 0x40, 0, 0, IR + 0x30, IR + 0x50); idata[0x30:0x30 + 13] = b'KERNEL32.dll\0'
 for i, nm in enumerate([b'VirtualAlloc', b'VirtualFree', b'ExitProcess']):

@@ -222,6 +222,14 @@ typedef struct { uint32_t eip, x, y, id, sc, n; } drec;
 static drec drecs[4096];
 void mxt_draw_clear(void) { memset(drecs, 0, sizeof drecs); }
 static void h_drawtrace(x86_cpu *c, const dins *d) {
+    if (mxt_trace) {   /* v45: with mxt_trace_on, log each NEW draw in the centre region (messages: countdown, TIME EXTENSION, rank, laps ...) with its code site, no PROF needed */
+        int x = (int)c->r[EBX], y = (int)c->r[ECX];
+        if (x >= 160 && x <= 480 && y >= 100 && y <= 310) {
+            uint32_t e = c->last_eip, id = c->r[EDX], scb = rd(c->r[ESP], 4); float f; memcpy(&f, &scb, 4);
+            uint64_t h = 9 * 0x9E3779B97F4A7C15ull ^ (uint64_t)e * 31 ^ (uint64_t)(uint32_t)x * 131 ^ (uint64_t)(uint32_t)y * 1031 ^ (uint64_t)id * 8191;
+            if (tr_once(h)) fprintf(stderr, "[trace] Draw      site=%08x x=%d y=%d id=%08x sc=%.2f\n", e, x, y, id, f);
+        }
+    }
     if (mxt_trace_draw) {
         uint32_t e = c->last_eip, x = c->r[EBX], y = c->r[ECX], id = c->r[EDX], sc = rd(c->r[ESP], 4);
         uint32_t h = (e * 2654435761u ^ x * 40503u ^ y * 9973u ^ id * 31u ^ sc) % 4096u;
