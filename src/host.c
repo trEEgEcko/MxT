@@ -63,10 +63,21 @@ static void apply_inmem_patches(const char *exe) {
         {0x42e4d6, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e507, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e578, 2, {0x40,0x01}, {0x00,0x02}},
         {0x42e5a9, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e5e9, 2, {0x40,0x01}, {0x00,0x02}}, {0x42e635, 2, {0x40,0x01}, {0x00,0x02}},
         {0x42e667, 2, {0x40,0x01}, {0x00,0x02}} };
+    /* End-of-race centre messages (TIME IS UP, 3 LAPS RACE, rank, TIME EXTENSION ...): five sprite draws at x=320,y=240 (mov ebx,0x140 at 0x436fe7 0x4370aa 0x437116
+     * 0x4376c9 0x4377ed) and two position calls to 0x45bd10 that push the float 320.0 (at 0x43706f / 0x437785; 280.0 and 2.0 are the other arguments) -> centre of 1024.
+     * NOT patched on purpose: 0x4393ef (x=320,y=64) and 0x43967f (x=320,y=32) - they are single members of the TIME HUD rows (x=288..344), moving one would split the group. */
+    static const mxt_patch dlg_msg[] = {
+        {0x436fe8, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}}, {0x4370ab, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}},
+        {0x437117, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}}, {0x4376ca, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}},
+        {0x4377ee, 4, {0x40,0x01,0x00,0x00}, {0x00,0x02,0x00,0x00}},
+        {0x437070, 4, {0x00,0x00,0xa0,0x43}, {0x00,0x00,0x00,0x44}}, {0x437786, 4, {0x00,0x00,0xa0,0x43}, {0x00,0x00,0x00,0x44}} };
     char off[1100]; snprintf(off, sizeof off, "%s", exe); { char *sl = strrchr(off, '/'); if (sl) strcpy(sl, "/mxt_dlg_off"); else strcpy(off, "mxt_dlg_off"); }
     if (access(off, F_OK) == 0) { fprintf(stderr, "[patch] dialog centring OFF (mxt_dlg_off exists)\n"); return; }
     apply_group("dialog centre (menu)", dlg_menu, (int)(sizeof dlg_menu / sizeof dlg_menu[0]));
     apply_group("dialog centre (race pause/quit)", dlg_race, (int)(sizeof dlg_race / sizeof dlg_race[0]));
+    { char mo[1100]; snprintf(mo, sizeof mo, "%s", exe); char *sl = strrchr(mo, '/'); if (sl) strcpy(sl, "/mxt_msg_off"); else strcpy(mo, "mxt_msg_off");
+      if (access(mo, F_OK) == 0) fprintf(stderr, "[patch] race message centring OFF (mxt_msg_off exists)\n");
+      else apply_group("race messages centre", dlg_msg, (int)(sizeof dlg_msg / sizeof dlg_msg[0])); }
 }
 
 
@@ -300,7 +311,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v43)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v44)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
