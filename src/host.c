@@ -77,13 +77,18 @@ static void apply_inmem_patches(const char *exe) {
        drawn as one line) -> all +192. The three lap-line sites move together so the line is not torn apart. */
     static const mxt_patch dlg_cnt[] = { {0x4396de, 2, {0x00,0x01}, {0xc0,0x01}} };
     static const mxt_patch dlg_laps[] = { {0x439744, 2, {0xe0,0x00}, {0xa0,0x01}}, {0x439777, 2, {0xf0,0x00}, {0xb0,0x01}}, {0x4397bf, 2, {0x10,0x01}, {0xd0,0x01}} };
+    /* v47: finish screen CONGRATULATIONS (80,96) + YOUR RANK IS (80,176) [two code paths: fn 0x4376xx and fn 0x436fa0], FINAL LAP box (fn 0x4386e8, x=240 y=280),
+       and the two blinking time readouts under TIME EXTENSION (fn 0x438230 takes x/8 in ebx: 36 -> 60). All +192. */
+    static const mxt_patch dlg_fin[] = { {0x43702d, 2, {0x50,0x00}, {0x10,0x01}}, {0x437702, 2, {0x50,0x00}, {0x10,0x01}}, {0x437735, 2, {0x50,0x00}, {0x10,0x01}} };
+    static const mxt_patch dlg_flap[] = { {0x43871e, 2, {0xf0,0x00}, {0xb0,0x01}} };
+    static const mxt_patch dlg_xtime[] = { {0x435417, 1, {0x24}, {0x3c}}, {0x4354c5, 1, {0x24}, {0x3c}} };
     char off[1100]; snprintf(off, sizeof off, "%s", exe); { char *sl = strrchr(off, '/'); if (sl) strcpy(sl, "/mxt_dlg_off"); else strcpy(off, "mxt_dlg_off"); }
     if (access(off, F_OK) == 0) { fprintf(stderr, "[patch] dialog centring OFF (mxt_dlg_off exists)\n"); return; }
     apply_group("dialog centre (menu)", dlg_menu, (int)(sizeof dlg_menu / sizeof dlg_menu[0]));
     apply_group("dialog centre (race pause/quit)", dlg_race, (int)(sizeof dlg_race / sizeof dlg_race[0]));
     { char mo[1100]; snprintf(mo, sizeof mo, "%s", exe); char *sl = strrchr(mo, '/'); if (sl) strcpy(sl, "/mxt_msg_off"); else strcpy(mo, "mxt_msg_off");
       if (access(mo, F_OK) == 0) fprintf(stderr, "[patch] race message centring OFF (mxt_msg_off exists)\n");
-      else { apply_group("race messages centre", dlg_msg, (int)(sizeof dlg_msg / sizeof dlg_msg[0])); apply_group("time extension box", dlg_ext, 1); apply_group("countdown centre", dlg_cnt, 1); apply_group("3 laps race centre", dlg_laps, 3); } }
+      else { apply_group("race messages centre", dlg_msg, (int)(sizeof dlg_msg / sizeof dlg_msg[0])); apply_group("time extension box", dlg_ext, 1); apply_group("countdown centre", dlg_cnt, 1); apply_group("3 laps race centre", dlg_laps, 3); apply_group("finish screen centre", dlg_fin, 3); apply_group("final lap box centre", dlg_flap, 1); apply_group("extension time centre", dlg_xtime, 2); } }
 }
 
 
@@ -317,7 +322,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v46)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v47)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
