@@ -566,9 +566,527 @@ static void ph_loop_a(x86_cpu *c, const dins *d) {   /* 0x46e514..0x46e6e6: 181 
     c->icount += (uint64_t)iters * PH_LOOP_A_NINS - 1;
     c->eip = PH_LOOP_A_END;
 }
-static const struct { uint32_t first, end, crc; hfn fn; } span_hooks[] = {
-    { PH_A_FIRST, PH_A_END, PH_A_CRC, ph_a },
-    { PH_B_FIRST, PH_B_END, PH_B_CRC, ph_b },
-    { PH_C_FIRST, PH_C_END, PH_C_CRC, ph_c },
-    { PH_LOOP_A_FIRST, PH_LOOP_A_END, PH_LOOP_A_CRC, ph_loop_a },
+#define PH_LOOP_T_FIRST 0x46ef42u
+#define PH_LOOP_T_END 0x46f1e0u
+#define PH_LOOP_T_CRC 0xea61da3fu
+static void ph_loop_t(x86_cpu *c, const dins *d) {   /* region 0x46ef42..0x46f1e0 + 0x46f355..0x46f515 */
+    (void)d; uint32_t *R = c->r; uint64_t n = 0;
+    uint32_t eax = R[EAX], ebx = R[EBX], ecx = R[ECX], edx = R[EDX], esi = R[ESI], edi = R[EDI], ebp = R[EBP], esp = R[ESP], cf = f_cf(c);
+    uint32_t la = 0, lb = 0, lcf = 0, lres = 0, lop = 0; (void)la; (void)lb; (void)lcf; (void)lop;
+L_46ef42:;
+        n += 90;
+    /* 46ef42: push eax */ esp -= 4; wr(esp, 4, eax);
+    /* 46ef43: mov eax,DWORD PTR [ebp-0x78] */ eax = rd((ebp - 0x78u), 4);
+    /* 46ef46: mov ebx,DWORD PTR [ebp-0x74] */ ebx = rd((ebp - 0x74u), 4);
+    /* 46ef49: mov edx,DWORD PTR ds:0x493710 */ edx = rd(0x493710u, 4);
+    /* 46ef4f: mov ecx,DWORD PTR ds:0x49370c */ ecx = rd(0x49370cu, 4);
+    /* 46ef55: sub edx,eax */ { uint32_t x_ = edx, y_ = eax; edx = x_ - y_; cf = x_ < y_; }
+    /* 46ef57: sar edx,0x4 */ cf = ((int32_t)edx >> 3) & 1u; edx = (uint32_t)((int32_t)edx >> 4);
+    /* 46ef5a: sub ecx,ebx */ { uint32_t x_ = ecx, y_ = ebx; ecx = x_ - y_; cf = x_ < y_; }
+    /* 46ef5c: sar ecx,0x4 */ cf = ((int32_t)ecx >> 3) & 1u; ecx = (uint32_t)((int32_t)ecx >> 4);
+    /* 46ef5f: mov DWORD PTR [ebp-0x80],edx */ wr((ebp - 0x80u), 4, edx);
+    /* 46ef62: fadd DWORD PTR [ebp-0x54] */ *ST(c, 0) = farith(0, *ST(c, 0), fload_f32((ebp - 0x54u)));
+    /* 46ef65: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46ef67: fadd DWORD PTR [ebp-0x58] */ *ST(c, 0) = farith(0, *ST(c, 0), fload_f32((ebp - 0x58u)));
+    /* 46ef6a: fxch st(2) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 2); *ST(c, 2) = t_; }
+    /* 46ef6c: fadd DWORD PTR [ebp-0x5c] */ *ST(c, 0) = farith(0, *ST(c, 0), fload_f32((ebp - 0x5cu)));
+    /* 46ef6f: fxch st(2) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 2); *ST(c, 2) = t_; }
+    /* 46ef71: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46ef73: fld DWORD PTR ds:0x493748 */ fpush(c, fload_f32(0x493748u));
+    /* 46ef79: mov DWORD PTR [ebp-0x7c],ecx */ wr((ebp - 0x7cu), 4, ecx);
+    /* 46ef7c: fdiv st,st(3) */ *ST(c, 0) = farith(6, *ST(c, 0), *ST(c, 3));
+    /* 46ef7e: mov esi,DWORD PTR [ebp-0x80] */ esi = rd((ebp - 0x80u), 4);
+    /* 46ef81: mov edi,DWORD PTR [ebp-0x7c] */ edi = rd((ebp - 0x7cu), 4);
+    /* 46ef84: mov ecx,esi */ ecx = esi;
+    /* 46ef86: mov edx,edi */ edx = edi;
+    /* 46ef88: shl ecx,0x10 */ cf = (ecx >> 16) & 1u; ecx = ecx << 16;
+    /* 46ef8b: mov eax,esi */ eax = esi;
+    /* 46ef8d: shl edx,0x10 */ cf = (edx >> 16) & 1u; edx = edx << 16;
+    /* 46ef90: mov ebx,edi */ ebx = edi;
+    /* 46ef92: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46ef95: mov esi,DWORD PTR [ebp-0x78] */ esi = rd((ebp - 0x78u), 4);
+    /* 46ef98: shr ebx,0x10 */ cf = (ebx >> 15) & 1u; ebx = ebx >> 16;
+    /* 46ef9b: or edx,eax */ { uint32_t x_ = edx, y_ = eax; edx = x_ | y_; cf = 0; }
+    /* 46ef9d: or ecx,ebx */ { uint32_t x_ = ecx, y_ = ebx; ecx = x_ | y_; cf = 0; }
+    /* 46ef9f: mov DWORD PTR [ebp-0x9c],edx */ wr((ebp - 0x9cu), 4, edx);
+    /* 46efa5: mov DWORD PTR [ebp-0xa0],ecx */ wr((ebp - 0xa0u), 4, ecx);
+    /* 46efab: mov edi,DWORD PTR [ebp-0x74] */ edi = rd((ebp - 0x74u), 4);
+    /* 46efae: mov ebx,esi */ ebx = esi;
+    /* 46efb0: mov ecx,edi */ ecx = edi;
+    /* 46efb2: shl ebx,0x10 */ cf = (ebx >> 16) & 1u; ebx = ebx << 16;
+    /* 46efb5: mov eax,esi */ eax = esi;
+    /* 46efb7: shl ecx,0x10 */ cf = (ecx >> 16) & 1u; ecx = ecx << 16;
+    /* 46efba: mov edx,edi */ edx = edi;
+    /* 46efbc: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46efbf: mov esi,DWORD PTR [ebp-0xa0] */ esi = rd((ebp - 0xa0u), 4);
+    /* 46efc5: shr edx,0x10 */ cf = (edx >> 15) & 1u; edx = edx >> 16;
+    /* 46efc8: or ecx,eax */ { uint32_t x_ = ecx, y_ = eax; ecx = x_ | y_; cf = 0; }
+    /* 46efca: or edx,ebx */ { uint32_t x_ = edx, y_ = ebx; edx = x_ | y_; cf = 0; }
+    /* 46efcc: mov eax,ds:0x493710 */ eax = rd(0x493710u, 4);
+    /* 46efd1: mov ebx,DWORD PTR ds:0x49370c */ ebx = rd(0x49370cu, 4);
+    /* 46efd7: mov DWORD PTR [ebp-0x78],eax */ wr((ebp - 0x78u), 4, eax);
+    /* 46efda: mov DWORD PTR [ebp-0x74],ebx */ wr((ebp - 0x74u), 4, ebx);
+    /* 46efdd: mov ebx,DWORD PTR [ebp-0x4c] */ ebx = rd((ebp - 0x4cu), 4);
+    /* 46efe0: mov edi,DWORD PTR [ebp-0x48] */ edi = rd((ebp - 0x48u), 4);
+    /* 46efe3: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46efe5: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46efe7: mov DWORD PTR ds:0x493718,ebp */ wr(0x493718u, 4, ebp);
+    /* 46efed: mov DWORD PTR ds:0x493714,esp */ wr(0x493714u, 4, esp);
+    /* 46eff3: mov edi,DWORD PTR [ebp-0xa0] */ edi = rd((ebp - 0xa0u), 4);
+    /* 46eff9: and edi,0xffff0000 */ { uint32_t x_ = edi, y_ = 0xffff0000u; edi = x_ & y_; cf = 0; }
+    /* 46efff: mov esp,DWORD PTR [ebp-0x48] */ esp = rd((ebp - 0x48u), 4);
+    /* 46f002: add edx,edi */ { uint32_t x_ = edx, y_ = edi, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f004: mov ebp,DWORD PTR [ebp-0x9c] */ ebp = rd((ebp - 0x9cu), 4);
+    /* 46f00a: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f00c: mov ah,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 8)) | ((rd((ebx), 1)) & 0xffu) << 8;
+    /* 46f00e: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f010: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f012: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f014: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f016: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f018: mov edi,ebx */ edi = ebx;
+    /* 46f01a: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f01c: nop */
+    /* 46f01d: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f01f: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f021: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f023: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46f025: mov edi,ebx */ edi = ebx;
+    /* 46f027: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f029: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f02c: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f02e: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46f031: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f033: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f035: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46f037: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f039: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f03b: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f03d: rcl edi,1 */ { uint32_t o_ = edi; edi = (o_ << 1) | cf; cf = o_ >> 31; }
+    /* 46f03f: test eax,0xff */ { lres = eax & 0xffu; cf = 0; }
+    /* 46f044: je 0x46f355 */ if (lres == 0u) goto L_46f355;
+        n += 2;
+    /* 46f04a: test eax,0xff00 */ { lres = eax & 0xff00u; cf = 0; }
+    /* 46f04f: je 0x46f37d */ if (lres == 0u) goto L_46f37d;
+        n += 2;
+    /* 46f055: test eax,0xff0000 */ { lres = eax & 0xff0000u; cf = 0; }
+    /* 46f05a: je 0x46f399 */ if (lres == 0u) goto L_46f399;
+        n += 2;
+    /* 46f060: test eax,0xff000000 */ { lres = eax & 0xff000000u; cf = 0; }
+    /* 46f065: je 0x46f3b1 */ if (lres == 0u) goto L_46f3b1;
+        n += 1;
+    /* 46f06b: mov DWORD PTR [esp-0x4],eax */ wr((esp - 0x4u), 4, eax);
+L_46f06f:;
+        n += 29;
+    /* 46f06f: rcr edi,1 */ { uint32_t o_ = edi; edi = (o_ >> 1) | (cf << 31); cf = o_ & 1u; }
+    /* 46f071: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f073: mov edi,ebx */ edi = ebx;
+    /* 46f075: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f077: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f079: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f07b: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f07d: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f07f: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f081: mov edi,ebx */ edi = ebx;
+    /* 46f083: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f085: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f087: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f089: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f08b: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46f08d: mov edi,ebx */ edi = ebx;
+    /* 46f08f: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f091: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f094: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f096: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46f099: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f09b: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f09d: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46f09f: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f0a1: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f0a3: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f0a5: rcl edi,1 */ { uint32_t o_ = edi; edi = (o_ << 1) | cf; cf = o_ >> 31; }
+    /* 46f0a7: test eax,0xff */ { lres = eax & 0xffu; cf = 0; }
+    /* 46f0ac: je 0x46f3c5 */ if (lres == 0u) goto L_46f3c5;
+        n += 2;
+    /* 46f0b2: test eax,0xff00 */ { lres = eax & 0xff00u; cf = 0; }
+    /* 46f0b7: je 0x46f3ed */ if (lres == 0u) goto L_46f3ed;
+        n += 2;
+    /* 46f0bd: test eax,0xff0000 */ { lres = eax & 0xff0000u; cf = 0; }
+    /* 46f0c2: je 0x46f409 */ if (lres == 0u) goto L_46f409;
+        n += 2;
+    /* 46f0c8: test eax,0xff000000 */ { lres = eax & 0xff000000u; cf = 0; }
+    /* 46f0cd: je 0x46f421 */ if (lres == 0u) goto L_46f421;
+        n += 1;
+    /* 46f0d3: mov DWORD PTR [esp-0x8],eax */ wr((esp - 0x8u), 4, eax);
+L_46f0d7:;
+        n += 30;
+    /* 46f0d7: rcr edi,1 */ { uint32_t o_ = edi; edi = (o_ >> 1) | (cf << 31); cf = o_ & 1u; }
+    /* 46f0d9: fmul DWORD PTR ds:0x493704 */ *ST(c, 0) = farith(1, *ST(c, 0), fload_f32(0x493704u));
+    /* 46f0df: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f0e1: mov edi,ebx */ edi = ebx;
+    /* 46f0e3: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f0e5: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f0e7: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f0e9: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f0eb: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f0ed: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f0ef: mov edi,ebx */ edi = ebx;
+    /* 46f0f1: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f0f3: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f0f5: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f0f7: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f0f9: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46f0fb: mov edi,ebx */ edi = ebx;
+    /* 46f0fd: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f0ff: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f102: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f104: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46f107: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f109: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f10b: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46f10d: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f10f: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f111: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f113: rcl edi,1 */ { uint32_t o_ = edi; edi = (o_ << 1) | cf; cf = o_ >> 31; }
+    /* 46f115: test eax,0xff */ { lres = eax & 0xffu; cf = 0; }
+    /* 46f11a: je 0x46f435 */ if (lres == 0u) goto L_46f435;
+        n += 2;
+    /* 46f120: test eax,0xff00 */ { lres = eax & 0xff00u; cf = 0; }
+    /* 46f125: je 0x46f45d */ if (lres == 0u) goto L_46f45d;
+        n += 2;
+    /* 46f12b: test eax,0xff0000 */ { lres = eax & 0xff0000u; cf = 0; }
+    /* 46f130: je 0x46f479 */ if (lres == 0u) goto L_46f479;
+        n += 2;
+    /* 46f136: test eax,0xff000000 */ { lres = eax & 0xff000000u; cf = 0; }
+    /* 46f13b: je 0x46f491 */ if (lres == 0u) goto L_46f491;
+        n += 1;
+    /* 46f141: mov DWORD PTR [esp-0xc],eax */ wr((esp - 0xcu), 4, eax);
+L_46f145:;
+        n += 34;
+    /* 46f145: rcr edi,1 */ { uint32_t o_ = edi; edi = (o_ >> 1) | (cf << 31); cf = o_ & 1u; }
+    /* 46f147: fld st(0) */ fpush(c, *ST(c, 0));
+    /* 46f149: fmul st,st(2) */ *ST(c, 0) = farith(1, *ST(c, 0), *ST(c, 2));
+    /* 46f14b: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46f14d: fmul st,st(3) */ *ST(c, 0) = farith(1, *ST(c, 0), *ST(c, 3));
+    /* 46f14f: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f151: mov edi,ebx */ edi = ebx;
+    /* 46f153: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f155: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f157: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f159: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f15b: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f15d: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f15f: mov edi,ebx */ edi = ebx;
+    /* 46f161: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f163: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f165: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f167: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f169: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46f16b: mov edi,ebx */ edi = ebx;
+    /* 46f16d: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f16f: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f172: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f174: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46f177: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f179: fistp DWORD PTR ds:0x49370c */ fstore_int(c, 0x49370cu, 4, *ST(c, 0), 0); fpop(c);
+    /* 46f17f: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46f181: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46f183: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46f185: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46f187: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46f189: rcl edi,1 */ { uint32_t o_ = edi; edi = (o_ << 1) | cf; cf = o_ >> 31; }
+    /* 46f18b: test eax,0xff */ { lres = eax & 0xffu; cf = 0; }
+    /* 46f190: je 0x46f4a5 */ if (lres == 0u) goto L_46f4a5;
+        n += 2;
+    /* 46f196: test eax,0xff00 */ { lres = eax & 0xff00u; cf = 0; }
+    /* 46f19b: je 0x46f4cd */ if (lres == 0u) goto L_46f4cd;
+        n += 2;
+    /* 46f1a1: test eax,0xff0000 */ { lres = eax & 0xff0000u; cf = 0; }
+    /* 46f1a6: je 0x46f4e9 */ if (lres == 0u) goto L_46f4e9;
+        n += 2;
+    /* 46f1ac: test eax,0xff000000 */ { lres = eax & 0xff000000u; cf = 0; }
+    /* 46f1b1: je 0x46f501 */ if (lres == 0u) goto L_46f501;
+        n += 1;
+    /* 46f1b7: mov DWORD PTR [esp-0x10],eax */ wr((esp - 0x10u), 4, eax);
+L_46f1bb:;
+        n += 10;
+    /* 46f1bb: rcr edi,1 */ { uint32_t o_ = edi; edi = (o_ >> 1) | (cf << 31); cf = o_ & 1u; }
+    /* 46f1bd: mov esp,DWORD PTR ds:0x493714 */ esp = rd(0x493714u, 4);
+    /* 46f1c3: mov ebp,DWORD PTR ds:0x493718 */ ebp = rd(0x493718u, 4);
+    /* 46f1c9: fistp DWORD PTR ds:0x493710 */ fstore_int(c, 0x493710u, 4, *ST(c, 0), 0); fpop(c);
+    /* 46f1cf: mov edi,DWORD PTR [ebp-0x48] */ edi = rd((ebp - 0x48u), 4);
+    /* 46f1d2: pop eax */ eax = rd(esp, 4); esp += 4;
+    /* 46f1d3: sub edi,0x10 */ { uint32_t x_ = edi, y_ = 0x10u; edi = x_ - y_; cf = x_ < y_; }
+    /* 46f1d6: dec eax */ { uint32_t x_ = eax; eax = x_ - 1; la = x_; lb = 1; lres = eax; lcf = cf; lop = L_DEC; }
+    /* 46f1d7: mov DWORD PTR [ebp-0x48],edi */ wr((ebp - 0x48u), 4, edi);
+    /* 46f1da: jne 0x46ef42 */ if (lres != 0u) goto L_46ef42;
+        goto done;
+L_46f355:;
+        n += 2;
+    /* 46f355: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f357: je 0x46f35d */ if (lres == 0u) goto L_46f35d;
+        n += 1;
+    /* 46f359: mov BYTE PTR [esp-0x4],al */ wr((esp - 0x4u), 1, ((eax >> 0) & 0xffu));
+L_46f35d:;
+        n += 2;
+    /* 46f35d: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f35f: je 0x46f365 */ if (lres == 0u) goto L_46f365;
+        n += 1;
+    /* 46f361: mov BYTE PTR [esp-0x3],ah */ wr((esp - 0x3u), 1, ((eax >> 8) & 0xffu));
+L_46f365:;
+        n += 3;
+    /* 46f365: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f368: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f36a: je 0x46f370 */ if (lres == 0u) goto L_46f370;
+        n += 1;
+    /* 46f36c: mov BYTE PTR [esp-0x2],al */ wr((esp - 0x2u), 1, ((eax >> 0) & 0xffu));
+L_46f370:;
+        n += 2;
+    /* 46f370: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f372: je 0x46f378 */ if (lres == 0u) goto L_46f378;
+        n += 1;
+    /* 46f374: mov BYTE PTR [esp-0x1],ah */ wr((esp - 0x1u), 1, ((eax >> 8) & 0xffu));
+L_46f378:;
+        n += 1;
+    /* 46f378: jmp 0x46f06f */ goto L_46f06f;
+L_46f37d:;
+        n += 4;
+    /* 46f37d: mov BYTE PTR [esp-0x4],al */ wr((esp - 0x4u), 1, ((eax >> 0) & 0xffu));
+    /* 46f381: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f384: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f386: je 0x46f38c */ if (lres == 0u) goto L_46f38c;
+        n += 1;
+    /* 46f388: mov BYTE PTR [esp-0x2],al */ wr((esp - 0x2u), 1, ((eax >> 0) & 0xffu));
+L_46f38c:;
+        n += 2;
+    /* 46f38c: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f38e: je 0x46f394 */ if (lres == 0u) goto L_46f394;
+        n += 1;
+    /* 46f390: mov BYTE PTR [esp-0x1],ah */ wr((esp - 0x1u), 1, ((eax >> 8) & 0xffu));
+L_46f394:;
+        n += 1;
+    /* 46f394: jmp 0x46f06f */ goto L_46f06f;
+L_46f399:;
+        n += 5;
+    /* 46f399: mov BYTE PTR [esp-0x4],al */ wr((esp - 0x4u), 1, ((eax >> 0) & 0xffu));
+    /* 46f39d: mov BYTE PTR [esp-0x3],ah */ wr((esp - 0x3u), 1, ((eax >> 8) & 0xffu));
+    /* 46f3a1: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f3a4: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f3a6: je 0x46f3ac */ if (lres == 0u) goto L_46f3ac;
+        n += 1;
+    /* 46f3a8: mov BYTE PTR [esp-0x1],ah */ wr((esp - 0x1u), 1, ((eax >> 8) & 0xffu));
+L_46f3ac:;
+        n += 1;
+    /* 46f3ac: jmp 0x46f06f */ goto L_46f06f;
+L_46f3b1:;
+        n += 5;
+    /* 46f3b1: mov BYTE PTR [esp-0x4],al */ wr((esp - 0x4u), 1, ((eax >> 0) & 0xffu));
+    /* 46f3b5: mov BYTE PTR [esp-0x3],ah */ wr((esp - 0x3u), 1, ((eax >> 8) & 0xffu));
+    /* 46f3b9: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f3bc: mov BYTE PTR [esp-0x2],al */ wr((esp - 0x2u), 1, ((eax >> 0) & 0xffu));
+    /* 46f3c0: jmp 0x46f06f */ goto L_46f06f;
+L_46f3c5:;
+        n += 2;
+    /* 46f3c5: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f3c7: je 0x46f3cd */ if (lres == 0u) goto L_46f3cd;
+        n += 1;
+    /* 46f3c9: mov BYTE PTR [esp-0x8],al */ wr((esp - 0x8u), 1, ((eax >> 0) & 0xffu));
+L_46f3cd:;
+        n += 2;
+    /* 46f3cd: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f3cf: je 0x46f3d5 */ if (lres == 0u) goto L_46f3d5;
+        n += 1;
+    /* 46f3d1: mov BYTE PTR [esp-0x7],ah */ wr((esp - 0x7u), 1, ((eax >> 8) & 0xffu));
+L_46f3d5:;
+        n += 3;
+    /* 46f3d5: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f3d8: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f3da: je 0x46f3e0 */ if (lres == 0u) goto L_46f3e0;
+        n += 1;
+    /* 46f3dc: mov BYTE PTR [esp-0x6],al */ wr((esp - 0x6u), 1, ((eax >> 0) & 0xffu));
+L_46f3e0:;
+        n += 2;
+    /* 46f3e0: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f3e2: je 0x46f3e8 */ if (lres == 0u) goto L_46f3e8;
+        n += 1;
+    /* 46f3e4: mov BYTE PTR [esp-0x5],ah */ wr((esp - 0x5u), 1, ((eax >> 8) & 0xffu));
+L_46f3e8:;
+        n += 1;
+    /* 46f3e8: jmp 0x46f0d7 */ goto L_46f0d7;
+L_46f3ed:;
+        n += 4;
+    /* 46f3ed: mov BYTE PTR [esp-0x8],al */ wr((esp - 0x8u), 1, ((eax >> 0) & 0xffu));
+    /* 46f3f1: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f3f4: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f3f6: je 0x46f3fc */ if (lres == 0u) goto L_46f3fc;
+        n += 1;
+    /* 46f3f8: mov BYTE PTR [esp-0x6],al */ wr((esp - 0x6u), 1, ((eax >> 0) & 0xffu));
+L_46f3fc:;
+        n += 2;
+    /* 46f3fc: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f3fe: je 0x46f404 */ if (lres == 0u) goto L_46f404;
+        n += 1;
+    /* 46f400: mov BYTE PTR [esp-0x5],ah */ wr((esp - 0x5u), 1, ((eax >> 8) & 0xffu));
+L_46f404:;
+        n += 1;
+    /* 46f404: jmp 0x46f0d7 */ goto L_46f0d7;
+L_46f409:;
+        n += 5;
+    /* 46f409: mov BYTE PTR [esp-0x8],al */ wr((esp - 0x8u), 1, ((eax >> 0) & 0xffu));
+    /* 46f40d: mov BYTE PTR [esp-0x7],ah */ wr((esp - 0x7u), 1, ((eax >> 8) & 0xffu));
+    /* 46f411: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f414: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f416: je 0x46f41c */ if (lres == 0u) goto L_46f41c;
+        n += 1;
+    /* 46f418: mov BYTE PTR [esp-0x5],ah */ wr((esp - 0x5u), 1, ((eax >> 8) & 0xffu));
+L_46f41c:;
+        n += 1;
+    /* 46f41c: jmp 0x46f0d7 */ goto L_46f0d7;
+L_46f421:;
+        n += 5;
+    /* 46f421: mov BYTE PTR [esp-0x8],al */ wr((esp - 0x8u), 1, ((eax >> 0) & 0xffu));
+    /* 46f425: mov BYTE PTR [esp-0x7],ah */ wr((esp - 0x7u), 1, ((eax >> 8) & 0xffu));
+    /* 46f429: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f42c: mov BYTE PTR [esp-0x6],al */ wr((esp - 0x6u), 1, ((eax >> 0) & 0xffu));
+    /* 46f430: jmp 0x46f0d7 */ goto L_46f0d7;
+L_46f435:;
+        n += 2;
+    /* 46f435: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f437: je 0x46f43d */ if (lres == 0u) goto L_46f43d;
+        n += 1;
+    /* 46f439: mov BYTE PTR [esp-0xc],al */ wr((esp - 0xcu), 1, ((eax >> 0) & 0xffu));
+L_46f43d:;
+        n += 2;
+    /* 46f43d: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f43f: je 0x46f445 */ if (lres == 0u) goto L_46f445;
+        n += 1;
+    /* 46f441: mov BYTE PTR [esp-0xb],ah */ wr((esp - 0xbu), 1, ((eax >> 8) & 0xffu));
+L_46f445:;
+        n += 3;
+    /* 46f445: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f448: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f44a: je 0x46f450 */ if (lres == 0u) goto L_46f450;
+        n += 1;
+    /* 46f44c: mov BYTE PTR [esp-0xa],al */ wr((esp - 0xau), 1, ((eax >> 0) & 0xffu));
+L_46f450:;
+        n += 2;
+    /* 46f450: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f452: je 0x46f458 */ if (lres == 0u) goto L_46f458;
+        n += 1;
+    /* 46f454: mov BYTE PTR [esp-0x9],ah */ wr((esp - 0x9u), 1, ((eax >> 8) & 0xffu));
+L_46f458:;
+        n += 1;
+    /* 46f458: jmp 0x46f145 */ goto L_46f145;
+L_46f45d:;
+        n += 4;
+    /* 46f45d: mov BYTE PTR [esp-0xc],al */ wr((esp - 0xcu), 1, ((eax >> 0) & 0xffu));
+    /* 46f461: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f464: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f466: je 0x46f46c */ if (lres == 0u) goto L_46f46c;
+        n += 1;
+    /* 46f468: mov BYTE PTR [esp-0xa],al */ wr((esp - 0xau), 1, ((eax >> 0) & 0xffu));
+L_46f46c:;
+        n += 2;
+    /* 46f46c: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f46e: je 0x46f474 */ if (lres == 0u) goto L_46f474;
+        n += 1;
+    /* 46f470: mov BYTE PTR [esp-0x9],ah */ wr((esp - 0x9u), 1, ((eax >> 8) & 0xffu));
+L_46f474:;
+        n += 1;
+    /* 46f474: jmp 0x46f145 */ goto L_46f145;
+L_46f479:;
+        n += 5;
+    /* 46f479: mov BYTE PTR [esp-0xc],al */ wr((esp - 0xcu), 1, ((eax >> 0) & 0xffu));
+    /* 46f47d: mov BYTE PTR [esp-0xb],ah */ wr((esp - 0xbu), 1, ((eax >> 8) & 0xffu));
+    /* 46f481: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f484: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f486: je 0x46f48c */ if (lres == 0u) goto L_46f48c;
+        n += 1;
+    /* 46f488: mov BYTE PTR [esp-0x9],ah */ wr((esp - 0x9u), 1, ((eax >> 8) & 0xffu));
+L_46f48c:;
+        n += 1;
+    /* 46f48c: jmp 0x46f145 */ goto L_46f145;
+L_46f491:;
+        n += 5;
+    /* 46f491: mov BYTE PTR [esp-0xc],al */ wr((esp - 0xcu), 1, ((eax >> 0) & 0xffu));
+    /* 46f495: mov BYTE PTR [esp-0xb],ah */ wr((esp - 0xbu), 1, ((eax >> 8) & 0xffu));
+    /* 46f499: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f49c: mov BYTE PTR [esp-0xa],al */ wr((esp - 0xau), 1, ((eax >> 0) & 0xffu));
+    /* 46f4a0: jmp 0x46f145 */ goto L_46f145;
+L_46f4a5:;
+        n += 2;
+    /* 46f4a5: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f4a7: je 0x46f4ad */ if (lres == 0u) goto L_46f4ad;
+        n += 1;
+    /* 46f4a9: mov BYTE PTR [esp-0x10],al */ wr((esp - 0x10u), 1, ((eax >> 0) & 0xffu));
+L_46f4ad:;
+        n += 2;
+    /* 46f4ad: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f4af: je 0x46f4b5 */ if (lres == 0u) goto L_46f4b5;
+        n += 1;
+    /* 46f4b1: mov BYTE PTR [esp-0xf],ah */ wr((esp - 0xfu), 1, ((eax >> 8) & 0xffu));
+L_46f4b5:;
+        n += 3;
+    /* 46f4b5: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f4b8: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f4ba: je 0x46f4c0 */ if (lres == 0u) goto L_46f4c0;
+        n += 1;
+    /* 46f4bc: mov BYTE PTR [esp-0xe],al */ wr((esp - 0xeu), 1, ((eax >> 0) & 0xffu));
+L_46f4c0:;
+        n += 2;
+    /* 46f4c0: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f4c2: je 0x46f4c8 */ if (lres == 0u) goto L_46f4c8;
+        n += 1;
+    /* 46f4c4: mov BYTE PTR [esp-0xd],ah */ wr((esp - 0xdu), 1, ((eax >> 8) & 0xffu));
+L_46f4c8:;
+        n += 1;
+    /* 46f4c8: jmp 0x46f1bb */ goto L_46f1bb;
+L_46f4cd:;
+        n += 4;
+    /* 46f4cd: mov BYTE PTR [esp-0x10],al */ wr((esp - 0x10u), 1, ((eax >> 0) & 0xffu));
+    /* 46f4d1: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f4d4: test al,al */ { lres = ((eax >> 0) & 0xffu) & ((eax >> 0) & 0xffu); cf = 0; }
+    /* 46f4d6: je 0x46f4dc */ if (lres == 0u) goto L_46f4dc;
+        n += 1;
+    /* 46f4d8: mov BYTE PTR [esp-0xe],al */ wr((esp - 0xeu), 1, ((eax >> 0) & 0xffu));
+L_46f4dc:;
+        n += 2;
+    /* 46f4dc: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f4de: je 0x46f4e4 */ if (lres == 0u) goto L_46f4e4;
+        n += 1;
+    /* 46f4e0: mov BYTE PTR [esp-0xd],ah */ wr((esp - 0xdu), 1, ((eax >> 8) & 0xffu));
+L_46f4e4:;
+        n += 1;
+    /* 46f4e4: jmp 0x46f1bb */ goto L_46f1bb;
+L_46f4e9:;
+        n += 5;
+    /* 46f4e9: mov BYTE PTR [esp-0x10],al */ wr((esp - 0x10u), 1, ((eax >> 0) & 0xffu));
+    /* 46f4ed: mov BYTE PTR [esp-0xf],ah */ wr((esp - 0xfu), 1, ((eax >> 8) & 0xffu));
+    /* 46f4f1: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f4f4: test ah,ah */ { lres = ((eax >> 8) & 0xffu) & ((eax >> 8) & 0xffu); cf = 0; }
+    /* 46f4f6: je 0x46f4fc */ if (lres == 0u) goto L_46f4fc;
+        n += 1;
+    /* 46f4f8: mov BYTE PTR [esp-0xd],ah */ wr((esp - 0xdu), 1, ((eax >> 8) & 0xffu));
+L_46f4fc:;
+        n += 1;
+    /* 46f4fc: jmp 0x46f1bb */ goto L_46f1bb;
+L_46f501:;
+        n += 5;
+    /* 46f501: mov BYTE PTR [esp-0x10],al */ wr((esp - 0x10u), 1, ((eax >> 0) & 0xffu));
+    /* 46f505: mov BYTE PTR [esp-0xf],ah */ wr((esp - 0xfu), 1, ((eax >> 8) & 0xffu));
+    /* 46f509: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46f50c: mov BYTE PTR [esp-0xe],al */ wr((esp - 0xeu), 1, ((eax >> 0) & 0xffu));
+    /* 46f510: jmp 0x46f1bb */ goto L_46f1bb;
+done:
+    R[EAX]=eax; R[EBX]=ebx; R[ECX]=ecx; R[EDX]=edx; R[ESI]=esi; R[EDI]=edi; R[EBP]=ebp; R[ESP]=esp;
+    c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;
+    c->icount += n - 1;
+    c->eip = PH_LOOP_T_END;
+}
+static const struct { uint32_t first, end, crc; hfn fn; uint32_t first2, end2; } span_hooks[] = {
+    { PH_A_FIRST, PH_A_END, PH_A_CRC, ph_a, 0, 0 },
+    { PH_B_FIRST, PH_B_END, PH_B_CRC, ph_b, 0, 0 },
+    { PH_C_FIRST, PH_C_END, PH_C_CRC, ph_c, 0, 0 },
+    { PH_LOOP_A_FIRST, PH_LOOP_A_END, PH_LOOP_A_CRC, ph_loop_a, 0, 0 },
+    { 0x46ef42u, 0x46f1e0u, PH_LOOP_T_CRC, ph_loop_t, 0x46f355u, 0x46f515u },
 };

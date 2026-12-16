@@ -103,8 +103,116 @@ def gen(name, A, B, loop=False):
     else: o.append(f'    c->icount += {P}_NINS - 1;')
     o.append(f'    c->eip = {P}_END;\n}}')
     return '\n'.join(o)
+REGIONS = [('loop_t', [(0x46ef42, 0x46f1e0), (0x46f355, 0x46f515)], 0x46ef42, 0x46f1e0)]
+
+def gen_region(name, ranges, entry, exit_):
+    """Multi-range region with labels and gotos (loop with out-of-line handlers).  Flags: lres of the last flag writer feeds je/jne (test/dec only);
+    CF is tracked as a variable (rcl/rcr use it); at the exit the lazy flags are those of the loop's dec."""
+    ins = []; raws = []
+    for (A, B) in ranges:
+        raw, i1 = disasm(A, B); raws.append(raw); ins += i1
+    addrs = {a for a, t in ins}
+    targets = set()
+    for a, t in ins:
+        m = re.match(r'(je|jne|jmp)\s+0x([0-9a-f]+)$', t)
+        if m:
+            tg = int(m.group(2), 16)
+            if tg not in addrs: raise SystemExit(f'{name}: jump {a:x} leaves the region ({tg:x})')
+            targets.add(tg)
+    last_main = ranges[0][1]
+    leaders = set(targets) | {ins[0][0]} | {A for A, B in ranges}
+    for k, (a, t) in enumerate(ins[:-1]):
+        if re.match(r'(je|jne|jmp)\s', t): leaders.add(ins[k + 1][0])
+    # instruction counts per basic block
+    cnt = {}; cur = None
+    for a, t in ins:
+        if a in leaders: cur = a; cnt[cur] = 0
+        cnt[cur] += 1
+    body = []
+    for k, (a, t) in enumerate(ins):
+        op, _, rest = t.partition(' '); rest = rest.strip()
+        ops = [x.strip() for x in re.split(r',(?![^\[]*\])', rest)] if rest else []
+        cm = f'/* {a:x}: {" ".join(t.split())} */'
+        if a in targets: body.append(f'L_{a:x}:;')
+        if a in leaders: body.append(f'    n += {cnt[a]};')
+        nxt = ins[k + 1][0] if k + 1 < len(ins) else None
+        ends_main = (a + 0 < last_main and (nxt is None or nxt >= last_main or nxt != a + 0)) and False
+        if op.startswith('f'):
+            AR = {'fadd': 0, 'fmul': 1, 'fdiv': 6}
+            if op in AR and 'PTR' in rest: body.append(f'{cm} *ST(c, 0) = farith({AR[op]}, *ST(c, 0), fload_f32({mem(ops[0])}));')
+            elif op in AR and ops[0] == 'st' and ops[1].startswith('st('): body.append(f'{cm} *ST(c, 0) = farith({AR[op]}, *ST(c, 0), *ST(c, {int(ops[1][3:-1])}));')
+            elif op == 'fxch': i_ = int(ops[0][3:-1]); body.append(f'{cm} {{ double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, {i_}); *ST(c, {i_}) = t_; }}')
+            elif op == 'fld' and ops[0].startswith('st('): body.append(f'{cm} fpush(c, *ST(c, {int(ops[0][3:-1])}));')
+            elif op == 'fld' and 'PTR' in rest: body.append(f'{cm} fpush(c, fload_f32({mem(ops[0])}));')
+            elif op == 'fistp' and ops[0].startswith('DWORD'): body.append(f'{cm} fstore_int(c, {mem(ops[0])}, 4, *ST(c, 0), 0); fpop(c);')
+            else: raise SystemExit('unsupported x87: ' + t)
+            continue
+        if op == 'nop': body.append(cm); continue
+        if op == 'push': body.append(f'{cm} esp -= 4; wr(esp, 4, {val(ops[0])});'); continue
+        if op == 'pop': body.append(f'{cm} {ops[0]} = rd(esp, 4); esp += 4;'); continue
+        if op == 'dec': body.append(f'{cm} {{ uint32_t x_ = {ops[0]}; {ops[0]} = x_ - 1; la = x_; lb = 1; lres = {ops[0]}; lcf = cf; lop = L_DEC; }}'); continue
+        if op in ('je', 'jne', 'jmp'):
+            tg = int(ops[0], 16)
+            if op != 'jmp':
+                j = k - 1
+                while ins[j][1].split()[0] in ('mov', 'nop') and ins[j][0] not in leaders: j -= 1      # movs do not touch flags
+                prev = ins[j][1].split()[0]
+                assert prev in ('test', 'dec'), f'{a:x}: {op} must follow test/dec, follows {prev}'
+            cond = {'je': 'if (lres == 0u) ', 'jne': 'if (lres != 0u) ', 'jmp': ''}[op]
+            body.append(f'{cm} {cond}goto L_{tg:x};')
+            if a == last_main - 6 or (nxt is not None and nxt == ranges[1][0] and op != 'jmp'): body.append('    goto done;')
+            continue
+        if op == 'test':
+            d, s2 = ops[0], ops[1]
+            x = r8get(d) if d in R8 else d; y = r8get(s2) if s2 in R8 else val(s2)
+            body.append(f'{cm} {{ lres = {x} & {y}; cf = 0; }}'); continue
+        if op in ('rcl', 'rcr'):
+            assert ops[0] == 'edi' and ops[1] == '1'
+            body.append(f'{cm} {{ uint32_t o_ = edi; ' + ('edi = (o_ << 1) | cf; cf = o_ >> 31;' if op == 'rcl' else 'edi = (o_ >> 1) | (cf << 31); cf = o_ & 1u;') + ' }'); continue
+        d, s2 = ops[0], ops[1]
+        if op == 'mov':
+            if d in R8 and s2 in R8: body.append(f'{cm} {r8set(d, r8get(s2))}')
+            elif d in R8 and 'PTR' in s2: body.append(f'{cm} {r8set(d, f"rd({mem(s2)}, 1)")}')
+            elif d in R32 and s2 in R32: body.append(f'{cm} {d} = {s2};')
+            elif d in R32 and ('PTR' in s2 or s2.startswith('ds:')): body.append(f'{cm} {d} = rd({mem(s2)}, 4);')
+            elif d.startswith('BYTE PTR') and s2 in R8: body.append(f'{cm} wr({mem(d)}, 1, {r8get(s2)});')
+            elif 'PTR' in d and s2 in R32: body.append(f'{cm} wr({mem(d)}, 4, {s2});')
+            else: raise SystemExit('unsupported mov: ' + t)
+        elif op in ('shl', 'shr', 'sar'):
+            n = int(s2, 16)
+            if op == 'sar': body.append(f'{cm} cf = ((int32_t){d} >> {n - 1}) & 1u; {d} = (uint32_t)((int32_t){d} >> {n});')
+            else:
+                cfx = f'cf = ({d} >> {32 - n}) & 1u;' if op == 'shl' else f'cf = ({d} >> {n - 1}) & 1u;'
+                body.append(f'{cm} {cfx} {d} = {d} {"<<" if op=="shl" else ">>"} {n};')
+        elif op == 'sub': body.append(f'{cm} {{ uint32_t x_ = {d}, y_ = {val(s2)}; {d} = x_ - y_; cf = x_ < y_; }}')
+        elif op in ('or', 'and'):
+            sym = '|' if op == 'or' else '&'
+            body.append(f'{cm} {{ uint32_t x_ = {d}, y_ = {val(s2)}; {d} = x_ {sym} y_; cf = 0; }}')
+        elif op in ('add', 'adc'):
+            carry = 'cf' if op == 'adc' else '0u'
+            body.append(f'{cm} {{ uint32_t x_ = {d}, y_ = {val(s2)}, c_ = {carry}; uint64_t t_ = (uint64_t)x_ + y_ + c_; {d} = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }}')
+        else: raise SystemExit('unhandled ' + t)
+    P = f'PH_{name.upper()}'
+    import zlib as z
+    crc = 0
+    for raw in raws: crc = z.crc32(raw, crc)
+    o = [f'#define {P}_FIRST 0x{entry:x}u\n#define {P}_END 0x{exit_:x}u\n#define {P}_CRC 0x{crc:08x}u',
+         f'static void ph_{name}(x86_cpu *c, const dins *d) {{   /* region 0x{ranges[0][0]:x}..0x{ranges[0][1]:x} + 0x{ranges[1][0]:x}..0x{ranges[1][1]:x} */',
+         '    (void)d; uint32_t *R = c->r; uint64_t n = 0;',
+         '    uint32_t eax = R[EAX], ebx = R[EBX], ecx = R[ECX], edx = R[EDX], esi = R[ESI], edi = R[EDI], ebp = R[EBP], esp = R[ESP], cf = f_cf(c);',
+         '    uint32_t la = 0, lb = 0, lcf = 0, lres = 0, lop = 0; (void)la; (void)lb; (void)lcf; (void)lop;']
+    o += ['    ' + b if not b.startswith('L_') else b for b in body]
+    o.append('done:\n    R[EAX]=eax; R[EBX]=ebx; R[ECX]=ecx; R[EDX]=edx; R[ESI]=esi; R[EDI]=edi; R[EBP]=ebp; R[ESP]=esp;')
+    o.append('    c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;')
+    o.append(f'    c->icount += n - 1;\n    c->eip = {P}_END;\n}}')
+    return '\n'.join(o), crc, ranges
+
 print('/* GENERATED by tools/gen_span_hooks.py from MANXTT.EXE - do not edit by hand. */')
 for n, A, B, lp in SEGS: print(gen(n, A, B, lp))
-print('static const struct { uint32_t first, end, crc; hfn fn; } span_hooks[] = {')
-for n, A, B, lp in SEGS: print(f'    {{ PH_{n.upper()}_FIRST, PH_{n.upper()}_END, PH_{n.upper()}_CRC, ph_{n} }},')
+regs = []
+for n, rg, en, ex in REGIONS:
+    txt, crc, rr = gen_region(n, rg, en, ex); print(txt); regs.append((n, rr))
+print('static const struct { uint32_t first, end, crc; hfn fn; uint32_t first2, end2; } span_hooks[] = {')
+for n, A, B, lp in SEGS: print(f'    {{ PH_{n.upper()}_FIRST, PH_{n.upper()}_END, PH_{n.upper()}_CRC, ph_{n}, 0, 0 }},')
+for n, rr in regs: print(f'    {{ {rr[0][0]:#x}u, {rr[0][1]:#x}u, PH_{n.upper()}_CRC, ph_{n}, {rr[1][0]:#x}u, {rr[1][1]:#x}u }},')
 print('};')

@@ -260,16 +260,20 @@ void mxt_draw_report(void) {
  * instruction count exactly (tests/hook_test.c).  A hook is installed only when the CRC32 of the block's code bytes matches the known game, and
  * all of them are off with the other race hooks (file mxt_hooks_off in the game folder). */
 #include "x86_persp.inc"
-static int span_code_ok(uint32_t first, uint32_t end, uint32_t want) {
-    const uint8_t *p = (const uint8_t *)(uintptr_t)first; uint32_t crc = 0xffffffffu;
-    for (uint32_t i = 0; i < end - first; i++) { crc ^= p[i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u))); }
+static int span_code_ok(uint32_t first, uint32_t end, uint32_t want, uint32_t first2, uint32_t end2) {
+    uint32_t crc = 0xffffffffu;
+    for (int part = 0; part < 2; part++) {
+        uint32_t f = part ? first2 : first, e = part ? end2 : end; if (!f) break;
+        const uint8_t *p = (const uint8_t *)(uintptr_t)f;
+        for (uint32_t i = 0; i < e - f; i++) { crc ^= p[i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u))); }
+    }
     return ~crc == want;
 }
 static void span_hook_try(uint32_t eip, dins *d) {
-    static int said[8];
+    static int said[16];
     for (unsigned i = 0; i < sizeof span_hooks / sizeof span_hooks[0]; i++) {
         if (span_hooks[i].first != eip) continue;
-        if (span_code_ok(span_hooks[i].first, span_hooks[i].end, span_hooks[i].crc)) {
+        if (span_code_ok(span_hooks[i].first, span_hooks[i].end, span_hooks[i].crc, span_hooks[i].first2, span_hooks[i].end2)) {
             d->fn = span_hooks[i].fn;
             if (!said[i]) { said[i] = 1; fprintf(stderr, "[hooks] native texture block installed at 0x%x\n", eip); }
         } else if (!said[i]) { said[i] = 1; fprintf(stderr, "[hooks] texture block at 0x%x differs from the known game: hook NOT installed\n", eip); }
@@ -297,6 +301,6 @@ static void fill_hook(uint32_t eip, dins *d) {
     else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
     else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
     else if (eip == 0x473cc2) { if (mxt_new_hooks) d->fn = h_span16; }
-    else if (mxt_new_hooks && (eip == 0x46e514 || eip == 0x46e5b5 || eip == 0x46cddc || eip == 0x46cec0)) span_hook_try(eip, d);
+    else if (mxt_new_hooks && (eip == 0x46ef42 || eip == 0x46e514 || eip == 0x46e5b5 || eip == 0x46cddc || eip == 0x46cec0)) span_hook_try(eip, d);
     else if (eip == 0x457f31) { if (mxt_new_hooks) { orig_scan = d->fn; d->fn = h_scan; } }
 }
