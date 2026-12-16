@@ -69,7 +69,7 @@ static void ph_a(x86_cpu *c, const dins *d) {   /* 0x46e5b5..0x46e6c3: 119 instr
     /* 46e640: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
     /* 46e642: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
     /* 46e644: push eax */ esp -= 4; wr(esp, 4, eax);
-    /* 46e645: fmul DWORD PTR ds:0x493650 */ c->eip = 0x46e645u; x86_step(c);
+    /* 46e645: fmul DWORD PTR ds:0x493650 */ *ST(c, 0) = farith(1, *ST(c, 0), fload_f32(0x493650u));
     /* 46e64b: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
     /* 46e64d: mov edi,ebx */ edi = ebx;
     /* 46e64f: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
@@ -96,10 +96,10 @@ static void ph_a(x86_cpu *c, const dins *d) {   /* 0x46e5b5..0x46e6c3: 119 instr
     /* 46e67b: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
     /* 46e67d: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
     /* 46e67f: push eax */ esp -= 4; wr(esp, 4, eax);
-    /* 46e680: fld st(0) */ c->eip = 0x46e680u; x86_step(c);
-    /* 46e682: fmul st,st(2) */ c->eip = 0x46e682u; x86_step(c);
-    /* 46e684: fxch st(1) */ c->eip = 0x46e684u; x86_step(c);
-    /* 46e686: fmul st,st(3) */ c->eip = 0x46e686u; x86_step(c);
+    /* 46e680: fld st(0) */ fpush(c, *ST(c, 0));
+    /* 46e682: fmul st,st(2) */ *ST(c, 0) = farith(1, *ST(c, 0), *ST(c, 2));
+    /* 46e684: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46e686: fmul st,st(3) */ *ST(c, 0) = farith(1, *ST(c, 0), *ST(c, 3));
     /* 46e688: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
     /* 46e68a: mov edi,ebx */ edi = ebx;
     /* 46e68c: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
@@ -120,7 +120,7 @@ static void ph_a(x86_cpu *c, const dins *d) {   /* 0x46e5b5..0x46e6c3: 119 instr
     /* 46e6ab: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
     /* 46e6ad: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
     /* 46e6b0: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
-    /* 46e6b2: fistp DWORD PTR ds:0x493658 */ c->eip = 0x46e6b2u; x86_step(c);
+    /* 46e6b2: fistp DWORD PTR ds:0x493658 */ fstore_int(c, 0x493658u, 4, *ST(c, 0), 0); fpop(c);
     /* 46e6b8: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); la = x_; lb = y_; lcf = c_; lres = edx; lop = L_ADC; }
     /* 46e6ba: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
     /* 46e6bc: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
@@ -129,7 +129,7 @@ static void ph_a(x86_cpu *c, const dins *d) {   /* 0x46e5b5..0x46e6c3: 119 instr
     /* 46e6c2: push eax */ esp -= 4; wr(esp, 4, eax);
     R[EAX]=eax; R[EBX]=ebx; R[ECX]=ecx; R[EDX]=edx; R[ESI]=esi; R[EDI]=edi; R[EBP]=ebp; R[ESP]=esp;
     c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;
-    c->icount += PH_A_NINS - 1 - PH_A_NFPU;
+    c->icount += PH_A_NINS - 1;
     c->eip = PH_A_END;
 }
 #define PH_B_FIRST 0x46cddcu
@@ -247,7 +247,7 @@ static void ph_b(x86_cpu *c, const dins *d) {   /* 0x46cddc..0x46ceaf: 104 instr
     /* 46ceae: push eax */ esp -= 4; wr(esp, 4, eax);
     R[EAX]=eax; R[EBX]=ebx; R[ECX]=ecx; R[EDX]=edx; R[ESI]=esi; R[EDI]=edi; R[EBP]=ebp; R[ESP]=esp;
     c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;
-    c->icount += PH_B_NINS - 1 - PH_B_NFPU;
+    c->icount += PH_B_NINS - 1;
     c->eip = PH_B_END;
 }
 #define PH_C_FIRST 0x46cec0u
@@ -365,11 +365,210 @@ static void ph_c(x86_cpu *c, const dins *d) {   /* 0x46cec0..0x46cf93: 104 instr
     /* 46cf92: push eax */ esp -= 4; wr(esp, 4, eax);
     R[EAX]=eax; R[EBX]=ebx; R[ECX]=ecx; R[EDX]=edx; R[ESI]=esi; R[EDI]=edi; R[EBP]=ebp; R[ESP]=esp;
     c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;
-    c->icount += PH_C_NINS - 1 - PH_C_NFPU;
+    c->icount += PH_C_NINS - 1;
     c->eip = PH_C_END;
+}
+#define PH_LOOP_A_FIRST 0x46e514u
+#define PH_LOOP_A_END 0x46e6e6u
+#define PH_LOOP_A_NINS 181
+#define PH_LOOP_A_NFPU 16
+#define PH_LOOP_A_CRC 0x46930aecu
+static void ph_loop_a(x86_cpu *c, const dins *d) {   /* 0x46e514..0x46e6e6: 181 instructions, 16 x87 */
+    (void)d; uint32_t *R = c->r;
+    uint32_t eax = R[EAX], ebx = R[EBX], ecx = R[ECX], edx = R[EDX], esi = R[ESI], edi = R[EDI], ebp = R[EBP], esp = R[ESP], cf = f_cf(c);
+    uint32_t la = 0, lb = 0, lcf = 0, lres = 0, lop = 0; (void)la; (void)lb; (void)lcf; (void)lres; (void)lop; (void)cf;
+    uint32_t iters = 0;
+    for (;;) { iters++;
+    /* 46e514: push eax */ esp -= 4; wr(esp, 4, eax);
+    /* 46e515: mov eax,DWORD PTR [ebp-0x78] */ eax = rd((ebp - 0x78u), 4);
+    /* 46e518: mov ebx,DWORD PTR [ebp-0x74] */ ebx = rd((ebp - 0x74u), 4);
+    /* 46e51b: mov edx,DWORD PTR ds:0x49365c */ edx = rd(0x49365cu, 4);
+    /* 46e521: mov ecx,DWORD PTR ds:0x493658 */ ecx = rd(0x493658u, 4);
+    /* 46e527: sub edx,eax */ { uint32_t x_ = edx, y_ = eax; edx = x_ - y_; cf = x_ < y_; }
+    /* 46e529: sar edx,0x4 */ cf = ((int32_t)edx >> 3) & 1u; edx = (uint32_t)((int32_t)edx >> 4);
+    /* 46e52c: sub ecx,ebx */ { uint32_t x_ = ecx, y_ = ebx; ecx = x_ - y_; cf = x_ < y_; }
+    /* 46e52e: sar ecx,0x4 */ cf = ((int32_t)ecx >> 3) & 1u; ecx = (uint32_t)((int32_t)ecx >> 4);
+    /* 46e531: mov DWORD PTR [ebp-0x80],edx */ wr((ebp - 0x80u), 4, edx);
+    /* 46e534: fadd DWORD PTR [ebp-0x54] */ *ST(c, 0) = farith(0, *ST(c, 0), fload_f32((ebp - 0x54u)));
+    /* 46e537: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46e539: fadd DWORD PTR [ebp-0x58] */ *ST(c, 0) = farith(0, *ST(c, 0), fload_f32((ebp - 0x58u)));
+    /* 46e53c: fxch st(2) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 2); *ST(c, 2) = t_; }
+    /* 46e53e: fadd DWORD PTR [ebp-0x5c] */ *ST(c, 0) = farith(0, *ST(c, 0), fload_f32((ebp - 0x5cu)));
+    /* 46e541: fxch st(2) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 2); *ST(c, 2) = t_; }
+    /* 46e543: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46e545: fld DWORD PTR ds:0x493694 */ fpush(c, fload_f32(0x493694u));
+    /* 46e54b: mov DWORD PTR [ebp-0x7c],ecx */ wr((ebp - 0x7cu), 4, ecx);
+    /* 46e54e: fdiv st,st(3) */ *ST(c, 0) = farith(6, *ST(c, 0), *ST(c, 3));
+    /* 46e550: mov esi,DWORD PTR [ebp-0x80] */ esi = rd((ebp - 0x80u), 4);
+    /* 46e553: mov edi,DWORD PTR [ebp-0x7c] */ edi = rd((ebp - 0x7cu), 4);
+    /* 46e556: mov ecx,esi */ ecx = esi;
+    /* 46e558: mov edx,edi */ edx = edi;
+    /* 46e55a: shl ecx,0x10 */ cf = (ecx >> 16) & 1u; ecx = ecx << 16;
+    /* 46e55d: mov eax,esi */ eax = esi;
+    /* 46e55f: shl edx,0x10 */ cf = (edx >> 16) & 1u; edx = edx << 16;
+    /* 46e562: mov ebx,edi */ ebx = edi;
+    /* 46e564: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46e567: mov esi,DWORD PTR [ebp-0x78] */ esi = rd((ebp - 0x78u), 4);
+    /* 46e56a: shr ebx,0x10 */ cf = (ebx >> 15) & 1u; ebx = ebx >> 16;
+    /* 46e56d: or edx,eax */ { uint32_t x_ = edx, y_ = eax; edx = x_ | y_; cf = 0; }
+    /* 46e56f: or ecx,ebx */ { uint32_t x_ = ecx, y_ = ebx; ecx = x_ | y_; cf = 0; }
+    /* 46e571: mov DWORD PTR [ebp-0x9c],edx */ wr((ebp - 0x9cu), 4, edx);
+    /* 46e577: mov DWORD PTR [ebp-0xa0],ecx */ wr((ebp - 0xa0u), 4, ecx);
+    /* 46e57d: mov edi,DWORD PTR [ebp-0x74] */ edi = rd((ebp - 0x74u), 4);
+    /* 46e580: mov ebx,esi */ ebx = esi;
+    /* 46e582: mov ecx,edi */ ecx = edi;
+    /* 46e584: shl ebx,0x10 */ cf = (ebx >> 16) & 1u; ebx = ebx << 16;
+    /* 46e587: mov eax,esi */ eax = esi;
+    /* 46e589: shl ecx,0x10 */ cf = (ecx >> 16) & 1u; ecx = ecx << 16;
+    /* 46e58c: mov edx,edi */ edx = edi;
+    /* 46e58e: shr eax,0x10 */ cf = (eax >> 15) & 1u; eax = eax >> 16;
+    /* 46e591: mov esi,DWORD PTR [ebp-0xa0] */ esi = rd((ebp - 0xa0u), 4);
+    /* 46e597: shr edx,0x10 */ cf = (edx >> 15) & 1u; edx = edx >> 16;
+    /* 46e59a: or ecx,eax */ { uint32_t x_ = ecx, y_ = eax; ecx = x_ | y_; cf = 0; }
+    /* 46e59c: or edx,ebx */ { uint32_t x_ = edx, y_ = ebx; edx = x_ | y_; cf = 0; }
+    /* 46e59e: mov eax,ds:0x49365c */ eax = rd(0x49365cu, 4);
+    /* 46e5a3: mov ebx,DWORD PTR ds:0x493658 */ ebx = rd(0x493658u, 4);
+    /* 46e5a9: mov DWORD PTR [ebp-0x78],eax */ wr((ebp - 0x78u), 4, eax);
+    /* 46e5ac: mov DWORD PTR [ebp-0x74],ebx */ wr((ebp - 0x74u), 4, ebx);
+    /* 46e5af: mov ebx,DWORD PTR [ebp-0x4c] */ ebx = rd((ebp - 0x4cu), 4);
+    /* 46e5b2: mov edi,DWORD PTR [ebp-0x48] */ edi = rd((ebp - 0x48u), 4);
+    /* 46e5b5: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e5b7: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e5b9: mov DWORD PTR ds:0x493664,ebp */ wr(0x493664u, 4, ebp);
+    /* 46e5bf: mov DWORD PTR ds:0x493660,esp */ wr(0x493660u, 4, esp);
+    /* 46e5c5: mov edi,DWORD PTR [ebp-0xa0] */ edi = rd((ebp - 0xa0u), 4);
+    /* 46e5cb: and edi,0xffff0000 */ { uint32_t x_ = edi, y_ = 0xffff0000u; edi = x_ & y_; cf = 0; }
+    /* 46e5d1: mov esp,DWORD PTR [ebp-0x48] */ esp = rd((ebp - 0x48u), 4);
+    /* 46e5d4: add edx,edi */ { uint32_t x_ = edx, y_ = edi, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5d6: mov ebp,DWORD PTR [ebp-0x9c] */ ebp = rd((ebp - 0x9cu), 4);
+    /* 46e5dc: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5de: mov ah,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 8)) | ((rd((ebx), 1)) & 0xffu) << 8;
+    /* 46e5e0: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5e2: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e5e4: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5e6: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e5e8: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5ea: mov edi,ebx */ edi = ebx;
+    /* 46e5ec: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e5ee: nop */
+    /* 46e5ef: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5f1: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e5f3: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5f5: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46e5f7: mov edi,ebx */ edi = ebx;
+    /* 46e5f9: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e5fb: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e5fe: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e600: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46e603: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e605: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e607: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46e609: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e60b: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e60d: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e60f: push eax */ esp -= 4; wr(esp, 4, eax);
+    /* 46e610: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e612: mov edi,ebx */ edi = ebx;
+    /* 46e614: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e616: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e618: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e61a: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e61c: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e61e: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e620: mov edi,ebx */ edi = ebx;
+    /* 46e622: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e624: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e626: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e628: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e62a: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46e62c: mov edi,ebx */ edi = ebx;
+    /* 46e62e: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e630: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e633: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e635: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46e638: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e63a: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e63c: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46e63e: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e640: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e642: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e644: push eax */ esp -= 4; wr(esp, 4, eax);
+    /* 46e645: fmul DWORD PTR ds:0x493650 */ *ST(c, 0) = farith(1, *ST(c, 0), fload_f32(0x493650u));
+    /* 46e64b: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e64d: mov edi,ebx */ edi = ebx;
+    /* 46e64f: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e651: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e653: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e655: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e657: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e659: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e65b: mov edi,ebx */ edi = ebx;
+    /* 46e65d: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e65f: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e661: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e663: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e665: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46e667: mov edi,ebx */ edi = ebx;
+    /* 46e669: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e66b: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e66e: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e670: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46e673: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e675: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e677: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46e679: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e67b: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e67d: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e67f: push eax */ esp -= 4; wr(esp, 4, eax);
+    /* 46e680: fld st(0) */ fpush(c, *ST(c, 0));
+    /* 46e682: fmul st,st(2) */ *ST(c, 0) = farith(1, *ST(c, 0), *ST(c, 2));
+    /* 46e684: fxch st(1) */ { double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, 1); *ST(c, 1) = t_; }
+    /* 46e686: fmul st,st(3) */ *ST(c, 0) = farith(1, *ST(c, 0), *ST(c, 3));
+    /* 46e688: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e68a: mov edi,ebx */ edi = ebx;
+    /* 46e68c: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e68e: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e690: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e692: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e694: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e696: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e698: mov edi,ebx */ edi = ebx;
+    /* 46e69a: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e69c: adc ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e69e: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e6a0: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e6a2: mov al,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 0)) | ((rd((edi), 1)) & 0xffu) << 0;
+    /* 46e6a4: mov edi,ebx */ edi = ebx;
+    /* 46e6a6: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e6a8: adc ecx,0x0 */ { uint32_t x_ = ecx, y_ = 0x0u, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e6ab: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e6ad: shl eax,0x10 */ cf = (eax >> 16) & 1u; eax = eax << 16;
+    /* 46e6b0: add ecx,ebp */ { uint32_t x_ = ecx, y_ = ebp, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; ecx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e6b2: fistp DWORD PTR ds:0x493658 */ fstore_int(c, 0x493658u, 4, *ST(c, 0), 0); fpop(c);
+    /* 46e6b8: adc edx,esi */ { uint32_t x_ = edx, y_ = esi, c_ = cf; uint64_t t_ = (uint64_t)x_ + y_ + c_; edx = (uint32_t)t_; cf = (uint32_t)(t_ >> 32); }
+    /* 46e6ba: mov al,BYTE PTR [ebx] */ eax = (eax & ~(0xffu << 0)) | ((rd((ebx), 1)) & 0xffu) << 0;
+    /* 46e6bc: mov bl,cl */ ebx = (ebx & ~(0xffu << 0)) | ((((ecx >> 0) & 0xffu)) & 0xffu) << 0;
+    /* 46e6be: mov ah,BYTE PTR [edi] */ eax = (eax & ~(0xffu << 8)) | ((rd((edi), 1)) & 0xffu) << 8;
+    /* 46e6c0: mov bh,dl */ ebx = (ebx & ~(0xffu << 8)) | ((((edx >> 0) & 0xffu)) & 0xffu) << 8;
+    /* 46e6c2: push eax */ esp -= 4; wr(esp, 4, eax);
+    /* 46e6c3: mov esp,DWORD PTR ds:0x493660 */ esp = rd(0x493660u, 4);
+    /* 46e6c9: mov ebp,DWORD PTR ds:0x493664 */ ebp = rd(0x493664u, 4);
+    /* 46e6cf: fistp DWORD PTR ds:0x49365c */ fstore_int(c, 0x49365cu, 4, *ST(c, 0), 0); fpop(c);
+    /* 46e6d5: mov edi,DWORD PTR [ebp-0x48] */ edi = rd((ebp - 0x48u), 4);
+    /* 46e6d8: pop eax */ eax = rd(esp, 4); esp += 4;
+    /* 46e6d9: sub edi,0x10 */ { uint32_t x_ = edi, y_ = 0x10u; edi = x_ - y_; cf = x_ < y_; }
+    /* 46e6dc: dec eax */ { uint32_t x_ = eax; eax = x_ - 1; la = x_; lb = 1; lres = eax; lcf = cf; lop = L_DEC; }
+    /* 46e6dd: mov DWORD PTR [ebp-0x48],edi */ wr((ebp - 0x48u), 4, edi);
+    /* 46e6e0: jne 0x46e514 */ if (lres != 0) continue; break;
+    }
+    R[EAX]=eax; R[EBX]=ebx; R[ECX]=ecx; R[EDX]=edx; R[ESI]=esi; R[EDI]=edi; R[EBP]=ebp; R[ESP]=esp;
+    c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;
+    c->icount += (uint64_t)iters * PH_LOOP_A_NINS - 1;
+    c->eip = PH_LOOP_A_END;
 }
 static const struct { uint32_t first, end, crc; hfn fn; } span_hooks[] = {
     { PH_A_FIRST, PH_A_END, PH_A_CRC, ph_a },
     { PH_B_FIRST, PH_B_END, PH_B_CRC, ph_b },
     { PH_C_FIRST, PH_C_END, PH_C_CRC, ph_c },
+    { PH_LOOP_A_FIRST, PH_LOOP_A_END, PH_LOOP_A_CRC, ph_loop_a },
 };

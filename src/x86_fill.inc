@@ -255,7 +255,8 @@ void mxt_draw_report(void) {
 
 /* ---- v48: native 16-pixel blocks of the texture mappers (race profile: ~60% of all instructions).  src/x86_persp.inc is GENERATED from the
  * game code by tools/gen_span_hooks.py: three straight-line blocks (0x46e5b5 perspective block with 6 interleaved x87 instructions; 0x46cddc and
- * 0x46cec0, the 104-instruction blocks of the second mapper).  Each hook reproduces registers, memory, carry chain, lazy flags, x87 effects and the
+ * 0x46cec0, the 104-instruction blocks of the second mapper) and (v50) the whole perspective loop 0x46e514..0x46e6e0 (181 instr per iteration, 16 of them x87
+ * done natively with the interpreter's own helpers).  Each hook reproduces registers, memory, carry chain, lazy flags, x87 effects and the
  * instruction count exactly (tests/hook_test.c).  A hook is installed only when the CRC32 of the block's code bytes matches the known game, and
  * all of them are off with the other race hooks (file mxt_hooks_off in the game folder). */
 #include "x86_persp.inc"
@@ -296,6 +297,6 @@ static void fill_hook(uint32_t eip, dins *d) {
     else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
     else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
     else if (eip == 0x473cc2) { if (mxt_new_hooks) d->fn = h_span16; }
-    else if (mxt_new_hooks && (eip == 0x46e5b5 || eip == 0x46cddc || eip == 0x46cec0)) span_hook_try(eip, d);
+    else if (mxt_new_hooks && (eip == 0x46e514 || eip == 0x46e5b5 || eip == 0x46cddc || eip == 0x46cec0)) span_hook_try(eip, d);
     else if (eip == 0x457f31) { if (mxt_new_hooks) { orig_scan = d->fn; d->fn = h_scan; } }
 }
