@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
+#include <pthread.h>
 
 uint32_t mxt_frames;
 uint32_t mxt_st_blt, mxt_st_lock, mxt_st_flip;   /* per-5s call counters, printed by the host fps line */
@@ -100,7 +102,15 @@ typedef struct { uint8_t e[256][4]; } pal_t;
 static pal_t pals[16]; static int npal = 1;
 static uint32_t disp_w = 640, disp_h = 480, disp_bpp = 8;
 static int primary_id;
-typedef struct { uint32_t buf, bytes, obj; int used; } dsb_t;
+/* v52: DirectSound state.  Format and play state live here; the data stays in guest memory (guest addresses are host addresses).  The mixer
+ * (mxt_audio_mix, called from the Android audio thread) reads this under au_mu; every game-thread call that changes playback takes the same lock. */
+typedef struct { uint32_t buf, bytes, obj; int used;
+    uint32_t freq, orig_freq, blk; uint16_t ch, bits; int primary;
+    int playing, looping; double pos;            /* pos = play cursor in source frames */
+    int32_t vol, pan; } dsb_t;
+static pthread_mutex_t au_mu = PTHREAD_MUTEX_INITIALIZER;
+int mxt_audio_off;                               /* 1 = mixer outputs silence (file mxt_sound_off in the game folder) */
+static uint32_t au_plays;
 static dsb_t dsbs[64]; static int ndsb = 1;
 
 /* ---- slot reclaim ----
@@ -162,7 +172,8 @@ static int reclaim_dsbs(void) {
         int shared = 0;                                                  /* duplicates share the original's memory */
         for (int j = 1; j < ndsb; j++) if (j != i && dsbs[j].used && d->buf && dsbs[j].buf == d->buf) shared = 1;
         if (!shared && d->buf) mxt_gfree_block(d->buf, d->bytes);
-        wr32(d->obj + 8, OBJ_DEAD); d->used = 0; d->buf = 0; n++;
+        pthread_mutex_lock(&au_mu); d->playing = 0; d->used = 0; d->buf = 0; pthread_mutex_unlock(&au_mu);
+        wr32(d->obj + 8, OBJ_DEAD); n++;
     }
     { static int logged; if (n && logged++ < 12) fprintf(stderr, "[com] reclaimed %d dead sound buffer(s)\n", n); }
     return n;
@@ -176,7 +187,10 @@ static int dsb_new(uint32_t bytes, uint32_t buf, int dup) {
     }
     if (!id) { fprintf(stderr, "[com] OUT OF SOUND BUFFER SLOTS (64 in use)\n"); return 0; }
     if (!dup && bytes) { buf = mxt_galloc(bytes); if (!buf) return 0; }
-    dsbs[id].bytes = bytes; dsbs[id].buf = buf; dsbs[id].used = 1;
+    pthread_mutex_lock(&au_mu);
+    { dsb_t *q = &dsbs[id]; q->bytes = bytes; q->buf = buf; q->used = 1;
+      q->freq = q->orig_freq = 22050; q->ch = 1; q->bits = 16; q->blk = 2; q->primary = 0; q->playing = q->looping = 0; q->pos = 0; q->vol = 0; q->pan = 0; }
+    pthread_mutex_unlock(&au_mu);
     dsbs[id].obj = mkobj(vt_dsb, K_DSBUF, id);
     if (!dsbs[id].obj) { dsbs[id].used = 0; return 0; }
     return id;
@@ -238,7 +252,9 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
 #define IS(x) (strcmp(m, x) == 0)
 #define RET(v) do { ret(c, na, (v)); return 0; } while (0)
     if (IS("AddRef")) { wr32(th + 4, rd32(th + 4) + 1); RET(rd32(th + 4)); }
-    if (IS("Release")) { uint32_t r = rd32(th + 4); if (r) r--; wr32(th + 4, r); RET(r); }
+    if (IS("Release")) { uint32_t r = rd32(th + 4); if (r) r--; wr32(th + 4, r);
+        if (r == 0 && kind == K_DSBUF && id > 0 && id < 64) { pthread_mutex_lock(&au_mu); dsbs[id].playing = 0; pthread_mutex_unlock(&au_mu); }
+        RET(r); }
     if (IS("QueryInterface")) {
         uint32_t g = rd32(arg(c, 1)), out = arg(c, 2);
         if (kind == K_DD && g == 0x6C14DB80u) { wr32(out, th); RET(0); }
@@ -356,12 +372,26 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
     }
     if (kind == K_DS) {
         if (IS("CreateSoundBuffer")) {
-            uint32_t d = arg(c, 1), bytes = rd32(d + 8);
+            uint32_t d = arg(c, 1), bytes = rd32(d + 8), dflags = rd32(d + 4), wfx = rd32(d + 16);
             int nb = dsb_new(bytes, 0, 0); if (!nb) RET(0x8878000Au);
+            pthread_mutex_lock(&au_mu);
+            dsbs[nb].primary = (dflags & 1) != 0;
+            if (wfx && !dsbs[nb].primary) {                       /* WAVEFORMATEX: tag, channels, samples/s, bytes/s, block align, bits */
+                uint32_t sr = rd32(wfx + 4), w0 = rd32(wfx), w3 = rd32(wfx + 12);
+                uint16_t chn = (uint16_t)(w0 >> 16), bits = (uint16_t)(w3 >> 16);
+                if (chn >= 1 && chn <= 2 && (bits == 8 || bits == 16) && sr >= 1000 && sr <= 192000) {
+                    dsbs[nb].ch = chn; dsbs[nb].bits = bits; dsbs[nb].freq = dsbs[nb].orig_freq = sr; dsbs[nb].blk = chn * bits / 8;
+                } else dsbs[nb].blk = 0;                            /* unsupported format: stays silent */
+            }
+            pthread_mutex_unlock(&au_mu);
+            { static int logged; if (logged++ < 12) fprintf(stderr, "[audio] CreateSoundBuffer #%d: %u bytes, %s, %u Hz %u ch %u bit, flags %08x\n", nb, bytes, dsbs[nb].primary ? "primary" : "secondary", dsbs[nb].freq, dsbs[nb].ch, dsbs[nb].bits, dflags); }
             wr32(arg(c, 2), dsbs[nb].obj); RET(0);
         }
         if (IS("DuplicateSoundBuffer")) { uint32_t oid = rd32(arg(c, 1) + 12); if (oid == 0 || oid >= 64) RET(0x80070057u);
             dsb_t o = dsbs[oid]; int nb = dsb_new(o.bytes, o.buf, 1); if (!nb) RET(0x8878000Au);
+            pthread_mutex_lock(&au_mu);
+            dsbs[nb].freq = o.freq; dsbs[nb].orig_freq = o.orig_freq; dsbs[nb].ch = o.ch; dsbs[nb].bits = o.bits; dsbs[nb].blk = o.blk; dsbs[nb].vol = o.vol; dsbs[nb].pan = o.pan;
+            pthread_mutex_unlock(&au_mu);
             wr32(arg(c, 2), dsbs[nb].obj); RET(0); }
         if (IS("GetCaps")) { uint32_t p = arg(c, 1); uint32_t sz = rd32(p); if (sz && sz <= 128) { memset((void *)(uintptr_t)p, 0, sz); wr32(p, sz); } RET(0); }
         RET(0);
@@ -376,12 +406,74 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
             else { uint32_t first = b->bytes - off; wr32(p1, b->buf + off); wr32(l1, first); if (p2) wr32(p2, b->buf); if (l2) wr32(l2, n - first); }
             RET(0);
         }
-        if (IS("GetCurrentPosition")) { if (arg(c, 1)) wr32(arg(c, 1), 0); if (arg(c, 2)) wr32(arg(c, 2), 0); RET(0); }
-        if (IS("GetStatus")) { wr32(arg(c, 1), 0); RET(0); }
-        if (IS("GetVolume") || IS("GetPan") || IS("GetFrequency")) { wr32(arg(c, 1), 0); RET(0); }
+        if (IS("GetCurrentPosition")) {
+            pthread_mutex_lock(&au_mu);
+            uint32_t pc = 0, wc = 0;
+            if (b->blk && b->bytes) { pc = (uint32_t)b->pos * b->blk; if (pc >= b->bytes) pc = 0; wc = (pc + b->freq / 20 * b->blk) % b->bytes; }
+            pthread_mutex_unlock(&au_mu);
+            if (arg(c, 1)) wr32(arg(c, 1), pc); if (arg(c, 2)) wr32(arg(c, 2), wc); RET(0); }
+        if (IS("GetStatus")) { pthread_mutex_lock(&au_mu); uint32_t st = b->playing ? (1u | (b->looping ? 4u : 0u)) : 0u; pthread_mutex_unlock(&au_mu); wr32(arg(c, 1), st); RET(0); }
+        if (IS("GetVolume")) { wr32(arg(c, 1), (uint32_t)b->vol); RET(0); }
+        if (IS("GetPan")) { wr32(arg(c, 1), (uint32_t)b->pan); RET(0); }
+        if (IS("GetFrequency")) { wr32(arg(c, 1), b->freq); RET(0); }
+        if (IS("GetFormat")) {
+            uint32_t p = arg(c, 1), sz = arg(c, 2);
+            if (p && sz >= 16) { wr32(p, 1u | ((uint32_t)b->ch << 16)); wr32(p + 4, b->orig_freq); wr32(p + 8, b->orig_freq * b->blk); wr32(p + 12, b->blk | ((uint32_t)b->bits << 16)); if (sz >= 18) { uint32_t q = rd32(p + 16); wr32(p + 16, q & 0xffff0000u); } if (arg(c, 3)) wr32(arg(c, 3), sz >= 18 ? 18 : 16); }
+            RET(0); }
+        if (IS("Play")) {
+            uint32_t fl = arg(c, 3);
+            pthread_mutex_lock(&au_mu);
+            if (b->blk && b->bytes >= b->blk) { b->playing = 1; b->looping = (fl & 1) != 0; au_plays++; }
+            pthread_mutex_unlock(&au_mu);
+            RET(0); }
+        if (IS("Stop")) { pthread_mutex_lock(&au_mu); b->playing = 0; pthread_mutex_unlock(&au_mu); RET(0); }
+        if (IS("SetCurrentPosition")) { pthread_mutex_lock(&au_mu); b->pos = b->blk ? (double)(arg(c, 1) / b->blk) : 0; pthread_mutex_unlock(&au_mu); RET(0); }
+        if (IS("SetVolume")) { int32_t v = (int32_t)arg(c, 1); if (v > 0) v = 0; if (v < -10000) v = -10000; pthread_mutex_lock(&au_mu); b->vol = v; pthread_mutex_unlock(&au_mu); RET(0); }
+        if (IS("SetPan")) { int32_t v = (int32_t)arg(c, 1); if (v > 10000) v = 10000; if (v < -10000) v = -10000; pthread_mutex_lock(&au_mu); b->pan = v; pthread_mutex_unlock(&au_mu); RET(0); }
+        if (IS("SetFrequency")) { uint32_t f = arg(c, 1); pthread_mutex_lock(&au_mu); b->freq = (f == 0) ? b->orig_freq : (f < 100 ? 100 : f > 200000 ? 200000 : f); pthread_mutex_unlock(&au_mu); RET(0); }
         RET(0);
     }
     RET(0);
+}
+
+
+/* ---- software mixer: called by the platform audio callback (AAudio on Android) for `frames` stereo S16 frames at 44100 Hz ---- */
+static inline int dsb_sample(const dsb_t *d, uint32_t frame, int chan) {
+    const uint8_t *p = (const uint8_t *)(uintptr_t)d->buf + (size_t)frame * d->blk + (size_t)(d->ch == 2 ? chan : 0) * (d->bits / 8);
+    return d->bits == 8 ? ((int)p[0] - 128) * 256 : (int)(int16_t)(p[0] | (p[1] << 8));
+}
+uint32_t mxt_audio_plays(void) { return au_plays; }
+int mxt_audio_active(void) { int n = 0; pthread_mutex_lock(&au_mu); for (int i = 1; i < ndsb; i++) if (dsbs[i].used && dsbs[i].playing) n++; pthread_mutex_unlock(&au_mu); return n; }
+void mxt_audio_mix(int16_t *out, uint32_t frames) {
+    static int32_t acc[2 * 4096];
+    while (frames) {
+        uint32_t n = frames > 4096 ? 4096 : frames;
+        memset(acc, 0, sizeof(int32_t) * 2 * n);
+        if (!mxt_audio_off) {
+            pthread_mutex_lock(&au_mu);
+            for (int i = 1; i < ndsb; i++) {
+                dsb_t *d = &dsbs[i];
+                if (!d->used || !d->playing || !d->blk || d->primary) continue;
+                uint32_t nf = d->bytes / d->blk; if (nf < 1) { d->playing = 0; continue; }
+                double step = (double)d->freq / 44100.0, pos = d->pos;
+                float gl = powf(10.0f, (float)d->vol / 2000.0f), gr = gl;
+                if (d->pan > 0) gl *= powf(10.0f, -(float)d->pan / 2000.0f); else if (d->pan < 0) gr *= powf(10.0f, (float)d->pan / 2000.0f);
+                for (uint32_t k = 0; k < n; k++) {
+                    uint32_t i0 = (uint32_t)pos; if (i0 >= nf) { if (d->looping) { pos -= nf; i0 = (uint32_t)pos; } else { d->playing = 0; pos = 0; break; } }
+                    uint32_t i1 = i0 + 1; if (i1 >= nf) i1 = d->looping ? 0 : i0;
+                    float fr = (float)(pos - (double)i0);
+                    float l = dsb_sample(d, i0, 0) * (1.0f - fr) + dsb_sample(d, i1, 0) * fr;
+                    float r = d->ch == 2 ? dsb_sample(d, i0, 1) * (1.0f - fr) + dsb_sample(d, i1, 1) * fr : l;
+                    acc[2 * k] += (int32_t)(l * gl); acc[2 * k + 1] += (int32_t)(r * gr);
+                    pos += step;
+                }
+                d->pos = pos;
+            }
+            pthread_mutex_unlock(&au_mu);
+        }
+        for (uint32_t k = 0; k < 2 * n; k++) { int32_t v = acc[k]; out[k] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
+        out += 2 * n; frames -= n;
+    }
 }
 
 /* ---- save the primary surface as a 24-bit BMP so we can look at what the game drew ---- */

@@ -18,6 +18,10 @@ void mxt_host_mouse_move(int x, int y);
 void mxt_host_mouse_button(int button, int down);
 /* 1 while a race is on screen (so the UI can show pedals) */
 int mxt_host_racing(void);
+/* audio: mix `frames` stereo S16 frames (44100 Hz) of whatever the game is playing; called from the platform audio thread */
+void mxt_audio_mix(int16_t *out, uint32_t frames);
+uint32_t mxt_audio_plays(void);
+int  mxt_audio_active(void);
 /* start a 12 s profile window (the PROF button) */
 void mxt_host_prof(void);
 #endif

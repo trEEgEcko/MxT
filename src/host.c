@@ -270,6 +270,8 @@ static void *game_thread(void *arg) {
     { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
       mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir);
+      { char sp[1100]; snprintf(sp, sizeof sp, "%s/mxt_sound_off", dir);
+        if (access(sp, F_OK) == 0) { mxt_audio_off = 1; fprintf(stderr, "[audio] sound OFF (mxt_sound_off exists)\n"); } }
       { char hp[1100]; snprintf(hp, sizeof hp, "%s/mxt_hooks_off", dir);
         if (access(hp, F_OK) == 0) { mxt_new_hooks = 0; fprintf(stderr, "[hooks] race hooks OFF (mxt_hooks_off exists)\n"); }
         snprintf(hp, sizeof hp, "%s/mxt_trace_on", dir);
@@ -350,7 +352,7 @@ static void *game_thread(void *arg) {
               if (!t0.tv_sec) { t0 = t1; f0 = mxt_frames; }
               double dt = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9;
               if (dt >= 5.0) { { uint32_t hu, hf, ht; int ns, nd; mxt_heap_stats(&hu, &hf, &ht); mxt_com_counts(&ns, &nd);
-                fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d, bpp=%u, blt=%u lock=%u flip=%u | heap %uK/%uK (free %uK) surf=%d dsb=%d\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb, mxt_disp_bpp_now(), mxt_st_blt, mxt_st_lock, mxt_st_flip, hu, ht, hf, ns, nd); } mxt_st_blt = mxt_st_lock = mxt_st_flip = 0; t0 = t1; f0 = mxt_frames; } }
+                fprintf(stderr, "[host] %.1f fps (game frames), picture %ux%u, racing=%d, strip=%d, bpp=%u, blt=%u lock=%u flip=%u | heap %uK/%uK (free %uK) surf=%d dsb=%d snd=%u/%d\n", (mxt_frames - f0) / dt, shot_w, shot_h, racing, strip_nb, mxt_disp_bpp_now(), mxt_st_blt, mxt_st_lock, mxt_st_flip, hu, ht, hf, ns, nd, mxt_audio_plays(), mxt_audio_active()); } mxt_st_blt = mxt_st_lock = mxt_st_flip = 0; t0 = t1; f0 = mxt_frames; } }
         tp_host = 0; }
     }
     crash_armed = 0;
@@ -372,7 +374,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v51)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v52)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

@@ -25,6 +25,7 @@ typedef int (*mxt_cont_fn)(x86_cpu *c, uint32_t state, uint32_t result);
 int mxt_call_guest(x86_cpu *c, uint32_t fn, int nargs, const uint32_t *args, mxt_cont_fn k, uint32_t state);
 extern uint32_t mxt_frames;
 extern uint32_t mxt_st_blt, mxt_st_lock, mxt_st_flip;
+extern int mxt_audio_off;                 /* 1 = silence (file mxt_sound_off) */
 uint32_t mxt_disp_bpp_now(void);
 extern const uint64_t *mxt_vclock_icount;   /* if set, the game clock is derived from this instruction counter (deterministic runs) */
 uint32_t mxt_primary_hash(void);          /* FNV-1a hash of the visible picture (pixels + palette) */

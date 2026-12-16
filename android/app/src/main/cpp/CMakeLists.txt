@@ -6,4 +6,4 @@ add_library(mxt SHARED
     ${SRC}/host.c ${SRC}/x86.c ${SRC}/hle.c ${SRC}/com.c ${SRC}/pe_loader.c)
 target_include_directories(mxt PRIVATE ${SRC})
 target_compile_options(mxt PRIVATE -O2 -w)
-target_link_libraries(mxt log m)
+target_link_libraries(mxt log m aaudio)
