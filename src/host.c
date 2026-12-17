@@ -272,6 +272,8 @@ static void *game_thread(void *arg) {
       mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir);
       { char sp[1100]; snprintf(sp, sizeof sp, "%s/mxt_sound_off", dir);
         if (access(sp, F_OK) == 0) { mxt_audio_off = 1; fprintf(stderr, "[audio] sound OFF (mxt_sound_off exists)\n"); } }
+      { char vp[1100]; snprintf(vp, sizeof vp, "%s/mxt_hooks_verify", dir);
+        if (access(vp, F_OK) == 0) { x86_hooks_verify = 1; fprintf(stderr, "[verify] ALL region hooks run in VERIFY mode (mxt_hooks_verify exists): slower, but every call is checked against the reference\n"); } }
       { char hp[1100]; snprintf(hp, sizeof hp, "%s/mxt_hooks_off", dir);
         if (access(hp, F_OK) == 0) { mxt_new_hooks = 0; fprintf(stderr, "[hooks] race hooks OFF (mxt_hooks_off exists)\n"); }
         snprintf(hp, sizeof hp, "%s/mxt_trace_on", dir);
@@ -356,6 +358,7 @@ static void *game_thread(void *arg) {
         tp_host = 0; }
     }
     crash_armed = 0;
+                if (x86_hooks_verify) x86_regions_report();
     }
     snprintf(stop_text, sizeof stop_text, "%s", c.stopped ? c.stop_reason : "stopped by host");
     fprintf(stderr, "[host] game stopped: %s (eip=%08x)\n", stop_text, c.eip);
@@ -374,7 +377,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v52)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v53)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

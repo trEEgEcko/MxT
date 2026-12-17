@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Region compiler.  Transliterates whole hot regions (loops with branches, several entries and exits) of MANXTT.EXE into C, using the interpreter's own
+helpers for everything that is not trivially exact.  usage: tools/gen_regions.py MANXTT.EXE > src/x86_regions.inc   (needs objdump)
+
+Design (all of it is checked at run time by the verify mode, see x86_fill.inc):
+ * Registers live in C locals; entering a region loads them from the cpu, every exit stores them back.
+ * Flags use the interpreter's lazy scheme (la, lb, lres, lcf, lop) kept in locals; a conditional jump stores them to the cpu and calls cond_l().
+   Flag writers whose flags are dead (overwritten before any reader on every path, exits analysed in the exe) are emitted without any flag work.
+ * Shifts whose flags are live go through the interpreter's shiftop(); x87 goes through the interpreter's own helpers (ST/fpush/fpop/farith/...).
+ * call/ret/jumps leaving the region are exits (the call itself is NOT executed natively); instruction counts are exact per basic block.
+"""
+import re, subprocess, sys, tempfile, zlib
+
+exe = open(sys.argv[1], 'rb').read()
+OFF = lambda v: v - 0x410000 + 0x400
+
+R32 = ['eax', 'ecx', 'edx', 'ebx', 'esp', 'ebp', 'esi', 'edi']
+R16 = {'ax': 'eax', 'cx': 'ecx', 'dx': 'edx', 'bx': 'ebx', 'sp': 'esp', 'bp': 'ebp', 'si': 'esi', 'di': 'edi'}
+R8 = {'al': ('eax', 0), 'cl': ('ecx', 0), 'dl': ('edx', 0), 'bl': ('ebx', 0), 'ah': ('eax', 8), 'ch': ('ecx', 8), 'dh': ('edx', 8), 'bh': ('ebx', 8)}
+
+
+class Ins:
+    def __init__(s, a, raw, t):
+        s.a, s.raw, s.t = a, raw, t
+        s.op, _, rest = t.partition(' ')
+        rest = rest.strip()
+        s.ops = [x.strip() for x in re.split(r',(?![^\[]*\])', rest)] if rest else []
+
+
+def disasm_bytes(A, B):
+    raw = exe[OFF(A):OFF(B)]
+    with tempfile.NamedTemporaryFile(suffix='.bin') as f:
+        f.write(raw); f.flush()
+        out = subprocess.run(['objdump', '-D', '-b', 'binary', '-mi386', '-M', 'intel', f'--adjust-vma={A:#x}', f.name], capture_output=True, text=True).stdout
+    L = []
+    for ln in out.splitlines():
+        m = re.match(r'\s*([0-9a-f]+):\t((?:[0-9a-f]{2} )+)\s*\t(.*)$', ln)
+        if m:
+            L.append(Ins(int(m.group(1), 16), [int(x, 16) for x in m.group(2).split()], ' '.join(m.group(3).split())))
+            continue
+        m = re.match(r'\s*([0-9a-f]+):\t((?:[0-9a-f]{2} ?)+)\s*$', ln)             # continuation line of a long instruction
+        if m and L: L[-1].raw += [int(x, 16) for x in m.group(2).split()]
+    return raw, L
+
+
+# ---------------------------------------------------------------- operands
+def imm(x): return int(x, 16) & 0xffffffff
+
+
+def is_imm(x): return re.fullmatch(r'-?0x[0-9a-f]+', x) is not None
+
+
+def memexpr(s):
+    """'DWORD PTR [edx+esi*4+0x4c]' / 'BYTE PTR ds:0x4935b4' -> (size, C address expression)"""
+    m = re.match(r'(BYTE|WORD|DWORD|QWORD) PTR (.*)', s)
+    sz = {'BYTE': 1, 'WORD': 2, 'DWORD': 4, 'QWORD': 8}[m.group(1)] if m else 0
+    e = m.group(2) if m else s
+    if e.startswith('ds:'): return sz, f'{imm(e[3:])}u'
+    m = re.fullmatch(r'\[(.*)\]', e)
+    if not m: raise SystemExit('bad memory operand ' + s)
+    terms = re.findall(r'([+-]?)\s*(e[a-z]{2}(?:\*\d)?|0x[0-9a-f]+)', m.group(1).replace('+', ' +').replace('-', ' -'))
+    parts = []
+    for sign, t in terms:
+        sg = '-' if sign == '-' else '+'
+        if t.startswith('e'):
+            if '*' in t: r, k = t.split('*'); parts.append((sg, f'({r} * {k}u)'))
+            else: parts.append((sg, t))
+        else: parts.append((sg, f'{int(t, 16)}u'))
+    expr = '0u'
+    for sg, t in parts: expr += f' {sg} {t}'
+    return sz, f'({expr})'
+
+
+def kind(o):
+    if o in R32: return 'r32'
+    if o in R16: return 'r16'
+    if o in R8: return 'r8'
+    if is_imm(o): return 'imm'
+    if 'PTR' in o or o.startswith('ds:') or o.startswith('['): return 'mem'
+    raise SystemExit('operand? ' + o)
+
+
+def rv(o, sz=4):
+    k = kind(o)
+    if k == 'r32': return o
+    if k == 'r16': return f'({R16[o]} & 0xffffu)'
+    if k == 'r8': r, sh = R8[o]; return f'(({r} >> {sh}) & 0xffu)'
+    if k == 'imm': return f'{imm(o)}u'
+    s2, e = memexpr(o); return f'rd({e}, {s2 or sz})'
+
+
+def wv(o, v, sz=4):
+    k = kind(o)
+    if k == 'r32': return f'{o} = {v};'
+    if k == 'r16': r = R16[o]; return f'{r} = ({r} & 0xffff0000u) | (({v}) & 0xffffu);'
+    if k == 'r8': r, sh = R8[o]; return f'{r} = ({r} & ~(0xffu << {sh})) | ((({v}) & 0xffu) << {sh});'
+    s2, e = memexpr(o); return f'wr({e}, {s2 or sz}, {v});'
+
+
+def opsize(ins):
+    for o in ins.ops:
+        k = kind(o)
+        if k == 'r32': return 4
+        if k == 'r16': return 2
+        if k == 'r8': return 1
+        if k == 'mem':
+            s2, _ = memexpr(o)
+            if s2: return s2
+    return 4
+
+
+# ---------------------------------------------------------------- flag classification
+JCC = {'je': 4, 'jne': 5, 'jb': 2, 'jae': 3, 'jbe': 6, 'ja': 7, 'js': 8, 'jns': 9, 'jl': 12, 'jge': 13, 'jle': 14, 'jg': 15}
+READS = ('adc', 'sbb', 'rcl', 'rcr', 'inc', 'dec', 'pushfd', 'lahf', 'cmc') + tuple(JCC)
+FULLW = ('add', 'adc', 'sub', 'sbb', 'cmp', 'and', 'or', 'xor', 'test', 'shl', 'shr', 'sar', 'neg')
+FLAGW = FULLW + ('inc', 'dec', 'rcl', 'rcr')
+
+
+def reads_flags(i): return i.op in READS or i.op.startswith('set') or i.op.startswith('cmov')
+
+
+def exit_flags_live(addr, depth=0):
+    """Are flags live at `addr` (code outside the region)?  Scan the straight line; unknown -> live."""
+    if depth > 3: return True
+    raw, L = disasm_bytes(addr, addr + 96)
+    for i in L[:24]:
+        if reads_flags(i): return True
+        if i.op in FULLW: return False
+        if i.op == 'jmp' and re.match(r'0x[0-9a-f]+$', i.ops[0]): return exit_flags_live(int(i.ops[0], 16), depth + 1)
+        if i.op == 'call' and re.match(r'0x[0-9a-f]+$', i.ops[0]): return exit_flags_live(int(i.ops[0], 16), depth + 1)
+        if i.op in ('ret', 'leave') or i.op.startswith('j') or i.op in ('loop', 'int', 'iret', 'hlt', '(bad)'): return True
+    return True
+
+
+# ---------------------------------------------------------------- x87 (mirrors fpu() in x86.c)
+FMAP = [0, 1, 0, 0, 5, 4, 7, 6]
+
+
+def x87(i):
+    opc, mrm = i.raw[0], i.raw[1]
+    sub, mod, rm = (mrm >> 3) & 7, mrm >> 6, mrm & 7
+    mem = mod != 3
+    addr = memexpr(i.ops[-1])[1] if mem else None
+    if opc in (0xd8, 0xdc, 0xda, 0xde):
+        if mem:
+            if sub in (2, 3): raise SystemExit('fcom unsupported: ' + i.t)
+            b = {0xd8: f'fload_f32({addr})', 0xdc: f'fload_f64({addr})', 0xda: f'fload_int({addr}, 4)', 0xde: f'fload_int({addr}, 2)'}[opc]
+            return f'*ST(c, 0) = farith({sub}, *ST(c, 0), {b});'
+        if opc == 0xd8:
+            if sub in (2, 3): raise SystemExit('fcom unsupported: ' + i.t)
+            return f'*ST(c, 0) = farith({sub}, *ST(c, 0), *ST(c, {rm}));'
+        if opc in (0xdc, 0xde):
+            if sub in (2, 3) or (opc == 0xde and sub == 3 and rm == 1): raise SystemExit('fcom unsupported: ' + i.t)
+            s = f'*ST(c, {rm}) = farith({FMAP[sub]}, *ST(c, {rm}), *ST(c, 0));'
+            return s + (' fpop(c);' if opc == 0xde else '')
+        raise SystemExit('x87 da reg unsupported: ' + i.t)
+    if opc == 0xd9:
+        if mem:
+            if sub == 0: return f'fpush(c, fload_f32({addr}));'
+            if sub in (2, 3): return f'{{ float f_ = (float)*ST(c, 0); uint32_t fb_; memcpy(&fb_, &f_, 4); wr({addr}, 4, fb_); }}' + (' fpop(c);' if sub == 3 else '')
+            if sub == 5: return f'c->fcw = (uint16_t)rd({addr}, 2);'
+            if sub == 7: return f'wr({addr}, 2, c->fcw);'
+            raise SystemExit('x87 d9 mem unsupported: ' + i.t)
+        if sub == 0: return f'fpush(c, *ST(c, {rm}));'
+        if sub == 1: return f'{{ double t_ = *ST(c, 0); *ST(c, 0) = *ST(c, {rm}); *ST(c, {rm}) = t_; }}'
+        if sub == 5 and rm == 0: return 'fpush(c, 1.0);'
+        if sub == 5 and rm == 6: return 'fpush(c, 0.0);'
+        if sub == 4 and rm == 0: return '*ST(c, 0) = -*ST(c, 0);'
+        if sub == 4 and rm == 1: return '*ST(c, 0) = fabs(*ST(c, 0));'
+        if sub == 7 and rm == 4: return '*ST(c, 0) = frnd(c, *ST(c, 0));'
+        raise SystemExit('x87 d9 reg unsupported: ' + i.t)
+    if opc == 0xdb and mem:
+        if sub == 0: return f'fpush(c, fload_int({addr}, 4));'
+        if sub in (2, 3): return f'fstore_int(c, {addr}, 4, *ST(c, 0), 0);' + (' fpop(c);' if sub == 3 else '')
+        raise SystemExit('x87 db unsupported: ' + i.t)
+    if opc == 0xdd and mem:
+        if sub == 0: return f'fpush(c, fload_f64({addr}));'
+        if sub in (2, 3): return f'{{ double d_ = *ST(c, 0); uint32_t db_[2]; memcpy(db_, &d_, 8); wr({addr}, 4, db_[0]); wr({addr} + 4, 4, db_[1]); }}' + (' fpop(c);' if sub == 3 else '')
+        raise SystemExit('x87 dd mem unsupported: ' + i.t)
+    if opc == 0xdd and not mem:
+        if sub == 0: return '(void)0; /* ffree */'
+        if sub == 2: return f'*ST(c, {rm}) = *ST(c, 0);'
+        if sub == 3: return f'*ST(c, {rm}) = *ST(c, 0); fpop(c);'
+        raise SystemExit('x87 dd reg unsupported: ' + i.t)
+    raise SystemExit('x87 unsupported: ' + i.t)
+
+
+# ---------------------------------------------------------------- the compiler
+def auto_entries(func, region):
+    """entry points of `region` seen from the rest of `func`: the region start, the address after every call inside it, jump targets from outside it"""
+    F0, F1 = func; R0, R1 = region
+    raw, L = disasm_bytes(F0, F1)
+    ent = {R0}
+    for i in L:
+        inreg = R0 <= i.a < R1
+        if i.op == 'call' and inreg: ent.add(i.a + len(i.raw))
+        m = re.match(r'(j\w+)\s+0x([0-9a-f]+)$', i.t)
+        if m and not inreg:
+            t = int(m.group(2), 16)
+            if R0 <= t < R1: ent.add(t)
+    return sorted(ent)
+
+
+def gen_region(name, ranges, entries):
+    ins = []
+    raws = []
+    for (A, B) in ranges:
+        raw, L = disasm_bytes(A, B); raws.append(raw); ins += L
+    idx = {i.a: k for k, i in enumerate(ins)}
+    inside = lambda a: a in idx
+    for e in entries: assert e in idx, f'entry {e:x} is not an instruction of the region'
+    # --- successors, leaders, exits
+    exits = {}            # label -> (target eip)  (exit reasons)
+    succ = []
+    leaders = set(entries) | {ins[0].a} | {A for A, B in ranges}
+    for k, i in enumerate(ins):
+        nxt = ins[k + 1].a if k + 1 < len(ins) else None
+        # fallthrough that does not continue inside the same range
+        end_of_range = any(i is not None and (k + 1 == len(ins) or ins[k + 1].a != (i.a + len(i.raw))) for _ in [0])
+        i.fall = i.a + len(i.raw)
+        if i.op == 'jmp':
+            t = int(i.ops[0], 16); succ.append([t]); leaders.add(t)
+            if nxt is not None: leaders.add(nxt)
+        elif i.op in JCC:
+            t = int(i.ops[0], 16); succ.append([t, i.fall]); leaders.add(t); leaders.add(i.fall)
+        elif i.op in ('call', 'ret'):
+            succ.append([]); leaders.add(i.a)
+            if nxt is not None: leaders.add(nxt)
+        else:
+            succ.append([i.fall])
+    # --- liveness of the flags (1 bit)
+    EXL = {}
+    def exit_live(t):
+        if t not in EXL: EXL[t] = exit_flags_live(t)
+        return EXL[t]
+    n = len(ins)
+    live_in = [False] * n
+    live_out = [False] * n
+    changed = True
+    while changed:
+        changed = False
+        for k in range(n - 1, -1, -1):
+            i = ins[k]
+            if i.op in ('call', 'ret'): lo = exit_live(i.a) if i.op == 'call' else True
+            else:
+                lo = False
+                for t in succ[k]:
+                    lo = lo or (live_in[idx[t]] if inside(t) else exit_live(t))
+            li = reads_flags(i) or (lo and i.op not in FULLW)
+            if lo != live_out[k] or li != live_in[k]: live_out[k] = lo; live_in[k] = li; changed = True
+    # --- basic-block instruction counts
+    cnt = {}; cur = None
+    for i in ins:
+        if i.a in leaders: cur = i.a; cnt[cur] = 0
+        if i.op not in ('call', 'ret'): cnt[cur] += 1
+    P = f'RG_{name.upper()}'
+    body = []
+    exit_ids = []
+
+    def EXIT(t, live): return f'{{ c->eip = 0x{t:x}u; fl = {1 if live else 0}; goto done; }}'
+
+    flush = 'c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;'
+    reload = 'la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c);'
+    for k, i in enumerate(ins):
+        a = i.a; op = i.op; ops = i.ops; need = live_out[k]
+        cm = f'/* {a:x}: {i.t} */'
+        if a in leaders:
+            body.append(f'L_{a:x}:; RGCOV(0x{a:x}u); n += {cnt[a]};')
+        if op == 'nop': body.append(cm); continue
+        if op in ('call', 'ret'):
+            body.append(f'{cm} ' + EXIT(a, exit_live(a) if op == 'call' else True)); continue
+        if op == 'jmp':
+            t = int(ops[0], 16)
+            body.append(f'{cm} ' + (f'goto L_{t:x};' if inside(t) else EXIT(t, exit_live(t)))); continue
+        if op in JCC:
+            t = int(ops[0], 16)
+            tgt = f'goto L_{t:x};' if inside(t) else EXIT(t, exit_live(t))
+            body.append(f'{cm} {flush} if (cond_l(c, {JCC[op]})) {tgt}')
+            f = i.fall
+            if not inside(f) or f not in leaders: pass
+            if not inside(f): body.append('    ' + EXIT(f, exit_live(f)))
+            continue
+        if op.startswith('f'):
+            body.append(f'{cm} {x87(i)}'); continue
+        if op == 'push':
+            body.append(f'{cm} esp -= 4; wr(esp, 4, {rv(ops[0])});'); continue
+        if op == 'pop':
+            body.append(f'{cm} {{ uint32_t v_ = rd(esp, 4); esp += 4; {wv(ops[0], "v_")} }}'); continue
+        if op == 'lea':
+            body.append(f'{cm} {wv(ops[0], memexpr(ops[1])[1])}'); continue
+        if op == 'mov':
+            sz = opsize(i)
+            body.append(f'{cm} {wv(ops[0], rv(ops[1], sz), sz)}'); continue
+        if op in ('shl', 'shr', 'sar'):
+            d = ops[0]; assert kind(d) == 'r32'; nbits = imm(ops[1]) & 31
+            sym = {'shl': '<<', 'shr': '>>', 'sar': '>>'}[op]
+            if need:
+                code = {'shl': 4, 'shr': 5, 'sar': 7}[op]
+                body.append(f'{cm} {{ {flush} fl_flush(c); {d} = shiftop(c, {code}, {d}, {nbits}, 4); {reload} }}')
+            elif op == 'sar': body.append(f'{cm} {d} = (uint32_t)((int32_t){d} >> {nbits});')
+            else: body.append(f'{cm} {d} = {d} {sym} {nbits};')
+            continue
+        if op in ('rcl', 'rcr'):
+            d = ops[0]; assert kind(d) == 'r32'
+            rcount = 1 if ops[1] == '1' else imm(ops[1])
+            body.append(f'{cm} {{ {flush} fl_flush(c); {d} = shiftop(c, {2 if op == "rcl" else 3}, {d}, {rcount}, 4); {reload} }}'); continue
+        if op in ('inc', 'dec'):
+            d = ops[0]; sz = opsize(i); assert sz == 4
+            delta = '+ 1u' if op == 'inc' else '- 1u'
+            lopn = 'L_INC' if op == 'inc' else 'L_DEC'
+            fl = f' la = x_; lb = 1; lres = r_; lcf = cf; lop = {lopn};' if need else ''
+            body.append(f'{cm} {{ uint32_t x_ = {rv(d)}, r_ = x_ {delta}; {wv(d, "r_")}{fl} }}'); continue
+        if op == 'neg':
+            d = ops[0]; assert opsize(i) == 4
+            fl = ' la = 0; lb = x_; lres = r_; lop = L_SUB; cf = (x_ != 0);' if need else ''
+            body.append(f'{cm} {{ uint32_t x_ = {rv(d)}, r_ = 0u - x_; {wv(d, "r_")}{fl} }}'); continue
+        if op in ('add', 'adc', 'sub', 'cmp', 'and', 'or', 'xor', 'test'):
+            d, s2 = ops[0], ops[1]; sz = opsize(i)
+            if sz != 4:                                              # byte / word ALU: interpreter's eager alu() when the flags are live
+                ALUC = {'add': 0, 'or': 1, 'adc': 2, 'and': 4, 'sub': 5, 'xor': 6, 'cmp': 7, 'test': 4}
+                X, Y = rv(d, sz), rv(s2, sz)
+                sym = {'add': '+', 'sub': '-', 'and': '&', 'test': '&', 'or': '|', 'xor': '^'}
+                if need:
+                    w = '' if op in ('cmp', 'test') else wv(d, 'r_', sz)
+                    body.append(f'{cm} {{ uint32_t x_ = {X}, y_ = {Y}, r_; {flush} fl_flush(c); r_ = alu(c, {ALUC[op]}, x_, y_, {sz}); {w} {reload} }}')
+                elif op in ('cmp', 'test'): body.append(cm)
+                else:
+                    assert op != 'adc', 'dead-flag byte adc not supported'
+                    body.append(f'{cm} {{ uint32_t x_ = {X}, y_ = {Y}, r_ = x_ {sym[op]} y_; {wv(d, "r_", sz)} }}')
+                continue
+            X, Y = rv(d), rv(s2)
+            if op in ('add', 'adc'):
+                cin = 'cf' if op == 'adc' else '0u'
+                fl = f' cf = (uint32_t)(t_ >> 32); la = x_; lb = y_; lcf = c_; lres = r_; lop = {"L_ADC" if op == "adc" else "L_ADD"};' if (need or op == 'adc' and False) else ''
+                body.append(f'{cm} {{ uint32_t x_ = {X}, y_ = {Y}, c_ = {cin}; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; {wv(d, "r_")}{fl} }}')
+            elif op in ('sub', 'cmp'):
+                fl = ' cf = x_ < y_; la = x_; lb = y_; lres = r_; lop = L_SUB;' if need else ''
+                w = wv(d, 'r_') if op == 'sub' else ''
+                if op == 'cmp' and not need: body.append(cm)
+                else: body.append(f'{cm} {{ uint32_t x_ = {X}, y_ = {Y}, r_ = x_ - y_; {w}{fl} }}')
+            else:
+                sym = {'and': '&', 'or': '|', 'xor': '^', 'test': '&'}[op]
+                fl = ' cf = 0; la = x_; lb = y_; lres = r_; lop = L_LOGIC;' if need else ''
+                w = wv(d, 'r_') if op != 'test' else ''
+                if op == 'test' and not need: body.append(cm)
+                else: body.append(f'{cm} {{ uint32_t x_ = {X}, y_ = {Y}, r_ = x_ {sym} y_; {w}{fl} }}')
+            continue
+        raise SystemExit(f'unsupported instruction {a:x}: {i.t}')
+    # fall off the end of the last range
+    last = ins[-1]
+    if last.op not in ('jmp', 'call', 'ret'):
+        body.append('    ' + EXIT(last.fall, exit_live(last.fall)))
+    crc = 0
+    for raw in raws: crc = zlib.crc32(raw, crc)
+    o = [f'#define {P}_CRC 0x{crc:08x}u',
+         f'static const uint32_t rg_{name}_entries[] = {{ ' + ', '.join(f'0x{e:x}u' for e in entries) + ' };',
+         f'static const uint32_t rg_{name}_stops[] = {{ ' + (', '.join(f'0x{i.a:x}u' for i in ins if i.op in ('call', 'ret')) or '0') + ' };',
+         f'static int rg_{name}_run(x86_cpu *c, uint32_t entry) {{    /* returns 1 if the flags are live at the exit, 0 if dead, -1 bad entry */',
+         '    uint32_t *R = c->r; uint64_t n = 0; int fl = 1;',
+         '    uint32_t eax = R[EAX], ebx = R[EBX], ecx = R[ECX], edx = R[EDX], esi = R[ESI], edi = R[EDI], ebp = R[EBP], esp = R[ESP];',
+         '    uint32_t la = c->la, lb = c->lb, lcf = c->lcf, lres = c->lres, lop = c->lop, cf = f_cf(c);',
+         '    (void)la; (void)lb; (void)lcf; (void)lres; (void)lop; (void)cf;',
+         '    switch (entry) {'] + [f'    case 0x{e:x}u: goto L_{e:x};' for e in entries] + ['    default: return -1;', '    }']
+    o += ['    ' + b if not b.startswith('L_') else b for b in body]
+    o.append('done:\n    R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp;')
+    o.append(f'    c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;\n    c->icount += n - 1;\n    return fl;\n}}')
+    return '\n'.join(o), crc, ins
+
+
+FUNCS = {   # name: (function range, loop region)
+    'scan_o2': ((0x46c8ac, 0x46d03b), (0x46ca7b, 0x46d012)),     # opaque second mapper
+    'scan_t2': ((0x46d200, 0x46df47), (0x46d3cf, 0x46df1e)),     # transparent second mapper
+    'scan_op': ((0x46df48, 0x46e857), (0x46e059, 0x46e84f)),     # opaque perspective mapper
+    'scan_tp': ((0x46e96c, 0x46f355), (0x46ea7f, 0x46f34d)),     # transparent perspective mapper
+}
+REGIONS = [(n, [reg], auto_entries(fn, reg)) for n, (fn, reg) in FUNCS.items()]
+
+print('/* GENERATED by tools/gen_regions.py from MANXTT.EXE - do not edit by hand. */')
+tab = []
+for name, ranges, entries in REGIONS:
+    txt, crc, ins = gen_region(name, ranges, entries)
+    print(txt)
+    tab.append((name, ranges, entries, crc))
+print('typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; } region_t;')
+print('static region_t regions[] = {')
+for name, ranges, entries, crc in tab:
+    nst = f'(int)(sizeof rg_{name}_stops / sizeof rg_{name}_stops[0])'
+    print(f'    {{ "{name}", RG_{name.upper()}_CRC, rg_{name}_entries, (int)(sizeof rg_{name}_entries / sizeof rg_{name}_entries[0]), rg_{name}_stops, {nst}, 0x{ranges[0][0]:x}u, 0x{ranges[-1][1]:x}u, rg_{name}_run, 0, 0, 0, 0, 0, 300 }},')
+print('};')

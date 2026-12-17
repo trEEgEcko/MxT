@@ -35,6 +35,11 @@ void x86_stop(x86_cpu *c, const char *fmt, ...);
 int  x86_step(x86_cpu *c);
 void x86_run(x86_cpu *c, uint64_t budget);   /* fast path: runs up to `budget` instructions */
 void x86_flush_flags(x86_cpu *c);
+extern int x86_hooks_verify;       /* 1 = verify every region hook against the reference interpreter (file mxt_hooks_verify) */
+void x86_regions_report(void);
+void x86_region_reset(void);
+int x86_region_entries(const char *name, uint32_t *out, int max);
+int x86_region_stats(const char *name, uint32_t *calls, uint32_t *ok, uint32_t *mism, uint32_t *skipped);
 extern int mxt_trace_draw;   /* 1 while a profile window runs: log every distinct 2D draw call */
 void mxt_draw_clear(void);
 void mxt_draw_report(void);

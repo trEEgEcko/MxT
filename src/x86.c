@@ -8,7 +8,18 @@
 x86_hle_fn x86_hle;
 
 static inline uint32_t rd(uint32_t a, int sz) { uint32_t v = 0; memcpy(&v, (void *)(uintptr_t)a, sz); return v; }
-static inline void wr(uint32_t a, int sz, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, sz); }
+
+/* v53: write journal.  While jn_on is set every guest memory write made through wr() is recorded (address, size, old value, new value), which
+ * lets the region hooks be verified against the reference interpreter on real game data: run the hook with the journal on, roll the memory back,
+ * run the reference, compare CPU state and the two write sequences. */
+typedef struct { uint32_t a, oldv, newv, sz; } jn_ent;
+static int jn_on;
+static jn_ent *jn_buf; static uint32_t jn_n, jn_cap; static int jn_over;
+static void jn_log(uint32_t a, int sz, uint32_t v) {
+    if (jn_n >= jn_cap) { jn_over = 1; return; }
+    jn_ent *e = &jn_buf[jn_n++]; e->a = a; e->sz = (uint32_t)sz; e->newv = v; e->oldv = 0; memcpy(&e->oldv, (void *)(uintptr_t)a, sz);
+}
+static inline void wr(uint32_t a, int sz, uint32_t v) { if (__builtin_expect(jn_on, 0)) jn_log(a, sz, v); memcpy((void *)(uintptr_t)a, &v, sz); }
 
 void x86_stop(x86_cpu *c, const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -284,7 +295,7 @@ static void fstore_int(x86_cpu *c, uint32_t addr, int sz, double v, int trunc_mo
     double r = trunc_mode ? trunc(v) : frnd(c, v);
     if (sz == 2) { int16_t x = (isnan(r) || r > 32767.0 || r < -32768.0) ? (int16_t)0x8000 : (int16_t)r; wr(addr, 2, (uint16_t)x); }
     else if (sz == 4) { int32_t x = (isnan(r) || r > 2147483647.0 || r < -2147483648.0) ? (int32_t)0x80000000 : (int32_t)r; wr(addr, 4, (uint32_t)x); }
-    else { int64_t x = (isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) ? INT64_MIN : (int64_t)r; memcpy((void *)(uintptr_t)addr, &x, 8); }
+    else { int64_t x = (isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) ? INT64_MIN : (int64_t)r; uint32_t xb[2]; memcpy(xb, &x, 8); wr(addr, 4, xb[0]); wr(addr + 4, 4, xb[1]); }
 }
 static double fload_int(uint32_t addr, int sz) {
     if (sz == 2) return (double)(int16_t)rd(addr, 2);
@@ -350,7 +361,7 @@ static void fpu(x86_cpu *c, uint8_t opc, uint32_t start) {
         if (mem) {
             switch (sub) {
             case 0: fpush(c, fload_f32(o.addr)); return;
-            case 2: case 3: { float f = (float)*ST(c, 0); memcpy((void *)(uintptr_t)o.addr, &f, 4); if (sub == 3) fpop(c); return; }
+            case 2: case 3: { float f = (float)*ST(c, 0); uint32_t fb; memcpy(&fb, &f, 4); wr(o.addr, 4, fb); if (sub == 3) fpop(c); return; }
             case 4: c->fcw = (uint16_t)rd(o.addr, 2); c->fsw = (uint16_t)rd(o.addr + 4, 2); c->fp_top = (c->fsw >> 11) & 7; return; /* fldenv */
             case 5: c->fcw = (uint16_t)rd(o.addr, 2); return;                    /* fldcw */
             case 6: { wr(o.addr, 4, c->fcw); wr(o.addr + 4, 4, sw_top(c)); wr(o.addr + 8, 4, 0xffff); return; } /* fnstenv */
@@ -444,7 +455,7 @@ static void fpu(x86_cpu *c, uint8_t opc, uint32_t start) {
             switch (sub) {
             case 0: fpush(c, fload_f64(o.addr)); return;
             case 1: fstore_int(c, o.addr, 8, *ST(c, 0), 1); fpop(c); return;
-            case 2: case 3: { double d = *ST(c, 0); memcpy((void *)(uintptr_t)o.addr, &d, 8); if (sub == 3) fpop(c); return; }
+            case 2: case 3: { double d = *ST(c, 0); uint32_t db[2]; memcpy(db, &d, 8); wr(o.addr, 4, db[0]); wr(o.addr + 4, 4, db[1]); if (sub == 3) fpop(c); return; }
             case 7: wr(o.addr, 2, sw_top(c)); return;
             }
             break;
