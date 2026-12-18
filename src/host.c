@@ -379,7 +379,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v54)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v55)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

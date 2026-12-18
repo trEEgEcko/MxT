@@ -112,6 +112,7 @@ void mxt_heap_stats(uint32_t *used_kb, uint32_t *free_kb, uint32_t *total_kb) {
 }
 static uint32_t gstr(const char *s) { uint32_t p = galloc(strlen(s) + 1); if (p) strcpy((char *)(uintptr_t)p, s); return p; }
 
+volatile int mxt_joy_on; volatile int mxt_joy_axis[3] = {32767, 32767, 0}; volatile uint32_t mxt_joy_buttons;   /* set by the UI (mxt_host_joy); read by joyGetPosEx */
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
 static void wr32(uint32_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
 
@@ -308,7 +309,6 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
         return mxt_com_call(c, n, imps[idx].nargs);
     }
     if (mxt_hle_trace) fprintf(stderr, "[api] %s!%s ret=%08x\n", imps[idx].dll, n, rd32(c->r[ESP]));
-volatile int mxt_joy_on; volatile int mxt_joy_axis[3] = {32767, 32767, 0}; volatile uint32_t mxt_joy_buttons;   /* set by the UI (mxt_host_joy); read by joyGetPosEx */
 #define IS(x) (strcmp(n, x) == 0)
     if (IS("GetVersion")) { ret(c, 0, 0xC0000A04u); return 0; }
     if (IS("GetCommandLineA")) { ret(c, 0, gstr("MANXTT.EXE")); return 0; }
