@@ -305,9 +305,9 @@ static void *game_thread(void *arg) {
     while (!c.stopped && !want_stop) {
         static int pf_on, pf_chk; static double pf_end;
         static double race_since; static int race_done;
-        if (!pf_on && (++pf_chk & 255) == 0) {      /* every ~100 ms: auto profile 20 s into each race, or when the trigger file exists */
+        if (!pf_on && (++pf_chk & 255) == 0) {      /* every ~100 ms: auto profile 45 s into each race, or when the trigger file exists */
             struct timespec tq; clock_gettime(CLOCK_MONOTONIC, &tq); double nowq = tq.tv_sec + tq.tv_nsec / 1e9;
-            if (racing) { if (!race_since) race_since = nowq; else if (!race_done && nowq - race_since > 20.0) { race_done = 1; prof_req = 1; fprintf(stderr, "[prof] auto: 20 s into the race\n"); } }
+            if (racing) { if (!race_since) race_since = nowq; else if (!race_done && nowq - race_since > 45.0) { race_done = 1; prof_req = 1; fprintf(stderr, "[prof] auto: 45 s into the race\n"); } }
             else { race_since = 0; race_done = 0; }
             if (access(trig_path, F_OK) == 0) { unlink(trig_path); prof_req = 1; }
         }
@@ -379,7 +379,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v55)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v56)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }

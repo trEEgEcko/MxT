@@ -4865,7 +4865,7 @@ done:
     c->icount += n - 1;
     return fl + (nv ? 2 : 0);
 }
-#define RG_DLIST_CRC 0x488404b3u
+#define RG_DLIST_CRC 0x3816f49eu
 static uint8_t rg_dlist_seen[69];
 static const uint32_t rg_dlist_entries[] = { 0x44b440u, 0x44b58au, 0x44b5afu, 0x44b646u, 0x44b658u, 0x44b681u, 0x44b6fbu, 0x44b71cu, 0x44b7b3u, 0x44b7c5u, 0x44b7eau, 0x44b85du, 0x44b8dfu };
 static const uint32_t rg_dlist_stops[] = { 0x44b585u, 0x44b5acu, 0x44b641u, 0x44b653u, 0x44b67eu, 0x44b6f6u, 0x44b719u, 0x44b7aeu, 0x44b7c0u, 0x44b7e7u, 0x44b80du, 0x44b83fu, 0x44b858u, 0x44b865u, 0x44b8dau, 0x44b8e7u, 0x44ba9cu };
@@ -5315,7 +5315,7 @@ L_44b870:; RGCOV(0x44b870u); RGB(rg_dlist_seen, 62); n += 32;
     /* 44b898: mov eax,DWORD PTR [ebp-0x1c] */ eax = rd((0u + ebp - 28u), 4);
     /* 44b89b: fsubr DWORD PTR ds:0x484984 */ *ST(c, 0) = farith(5, *ST(c, 0), fload_f32(4737412u));
     /* 44b8a1: fstp DWORD PTR [eax+0x1c] */ { float f_ = (float)*ST(c, 0); uint32_t fb_; memcpy(&fb_, &f_, 4); wr((0u + eax + 28u), 4, fb_); } fpop(c);
-    /* 44b8a4: fld DWORD PTR ds:0x4a44b4 */ fpush(c, fload_f32(4867252u));
+    /* 44b8a4: fld DWORD PTR ds:0x4a44a0 */ fpush(c, fload_f32(4867232u));
     /* 44b8aa: fmul DWORD PTR ds:0x484988 */ *ST(c, 0) = farith(1, *ST(c, 0), fload_f32(4737416u));
     /* 44b8b0: mov eax,DWORD PTR [ebp-0x1c] */ eax = rd((0u + ebp - 28u), 4);
     /* 44b8b3: fld DWORD PTR [eax+0x1c] */ fpush(c, fload_f32((0u + eax + 28u)));
@@ -9080,7 +9080,11 @@ done:
     c->icount += n - 1;
     return fl + (nv ? 2 : 0);
 }
-typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; } region_t;
+/* patch sites inside regions (the host applies them to the loaded image; tests call x86_test_patches() to do the same) */
+void x86_test_patches(void) {
+    *(volatile uint8_t *)(uintptr_t)0x44b8a6u = 0xa0;
+}
+typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; uint64_t vns; } region_t;
 static region_t regions[] = {
     { "scan_o2", RG_SCAN_O2_CRC, rg_scan_o2_entries, (int)(sizeof rg_scan_o2_entries / sizeof rg_scan_o2_entries[0]), rg_scan_o2_stops, (int)(sizeof rg_scan_o2_stops / sizeof rg_scan_o2_stops[0]), 0x46ca7bu, 0x46d012u, rg_scan_o2_run, 0, 0, 0, 0, 0, 300, 0 },
     { "scan_t2", RG_SCAN_T2_CRC, rg_scan_t2_entries, (int)(sizeof rg_scan_t2_entries / sizeof rg_scan_t2_entries[0]), rg_scan_t2_stops, (int)(sizeof rg_scan_t2_stops / sizeof rg_scan_t2_stops[0]), 0x46d3cfu, 0x46df1eu, rg_scan_t2_run, 0, 0, 0, 0, 0, 300, 0 },

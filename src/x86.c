@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+#include <time.h>
 #include "x86.h"
 #include <stdio.h>
 #include <stdarg.h>

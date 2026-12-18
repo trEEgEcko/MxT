@@ -21,6 +21,8 @@ static void wr4(uint32_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
 static uint32_t rd4(uint32_t a) { uint32_t v; memcpy(&v, (void *)(uintptr_t)a, 4); return v; }
 static uint8_t seen[0x40000];
 void rgcov(uint32_t a) { seen[(a - 0x46c000) & 0x3ffff] = 1; }
+extern void x86_test_patches(void);
+static void x86_test_patches_hook(void) { x86_test_patches(); }
 static sigjmp_buf jb;
 static void onsegv(int s) { (void)s; siglongjmp(jb, 1); }
 static void arm(int ms) { struct itimerval t = { {0, 0}, {0, ms * 1000} }; setitimer(ITIMER_REAL, &t, 0); }
@@ -111,6 +113,7 @@ int main(int argc, char **argv) {
     if (mmap((void *)(uintptr_t)ARENA, ASIZE, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) { perror("mmap"); return 2; }
     for (uint32_t i = 0; i < ASIZE; i += 4) wr4(ARENA + i, rnd());
     signal(SIGSEGV, onsegv); signal(SIGBUS, onsegv); signal(SIGALRM, onsegv);
+    x86_test_patches_hook();
     x86_hooks_verify = 1;
     static const char *names[] = { "scan_o2", "scan_t2", "scan_op", "scan_tp", "edge_a", "edge_b", "vtx_xf", "span_af", "edge_c", "edge_d", "vtx_a", "vtx_b", "cull", "dlist", "objloop", "sprobj", "spr_b4" };
     int bad = 0;

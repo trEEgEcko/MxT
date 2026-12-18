@@ -11,7 +11,20 @@ Design (all of it is checked at run time by the verify mode, see x86_fill.inc):
 """
 import re, subprocess, sys, tempfile, zlib
 
-exe = open(sys.argv[1], 'rb').read()
+exe = bytearray(open(sys.argv[1], 'rb').read())
+OFF0 = lambda v: v - 0x410000 + 0x400
+# the host patches the loaded image in memory (1024x480 wide build, layout centring, see src/host.c).  Region code is generated from the PATCHED
+# bytes so that the run-time CRC check (which looks at the patched memory) matches; a patch group switched off by a mxt_*_off file simply makes the
+# affected region fail the CRC check (region not installed = safe).
+import os
+PATCHES = []
+_hp = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'host.c')
+for m in re.finditer(r'\{(0x[0-9a-fA-F]{6}), (\d), \{([^}]*)\}, \{([^}]*)\}\}', open(_hp).read()):
+    va, n = int(m.group(1), 16), int(m.group(2))
+    old = [int(x, 16) for x in m.group(3).split(',')][:n]; neu = [int(x, 16) for x in m.group(4).split(',')][:n]
+    if list(exe[OFF0(va):OFF0(va) + n]) == old:
+        exe[OFF0(va):OFF0(va) + n] = bytes(neu); PATCHES.append((va, n, neu))
+exe = bytes(exe)
 OFF = lambda v: v - 0x410000 + 0x400
 
 R32 = ['eax', 'ecx', 'edx', 'ebx', 'esp', 'ebp', 'esi', 'edi']
@@ -472,7 +485,13 @@ for name, ranges, entries in REGIONS:
     txt, crc, ins = gen_region(name, ranges, entries)
     print(txt)
     tab.append((name, ranges, entries, crc))
-print('typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; } region_t;')
+print('/* patch sites inside regions (the host applies them to the loaded image; tests call x86_test_patches() to do the same) */')
+inreg = [(va, n, neu) for (va, n, neu) in PATCHES if any(r0 <= va < r1 for _, rs, _, _ in tab for (r0, r1) in rs)]
+print('void x86_test_patches(void) {')
+for va, n, neu in inreg:
+    for k in range(n): print(f'    *(volatile uint8_t *)(uintptr_t)0x{va + k:x}u = 0x{neu[k]:02x};')
+print('}')
+print('typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; uint64_t vns; } region_t;')
 print('static region_t regions[] = {')
 for name, ranges, entries, crc in tab:
     nst = f'(int)(sizeof rg_{name}_stops / sizeof rg_{name}_stops[0])'
