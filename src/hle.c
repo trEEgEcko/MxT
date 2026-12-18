@@ -308,6 +308,7 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
         return mxt_com_call(c, n, imps[idx].nargs);
     }
     if (mxt_hle_trace) fprintf(stderr, "[api] %s!%s ret=%08x\n", imps[idx].dll, n, rd32(c->r[ESP]));
+volatile int mxt_joy_on; volatile int mxt_joy_axis[3] = {32767, 32767, 0}; volatile uint32_t mxt_joy_buttons;   /* set by the UI (mxt_host_joy); read by joyGetPosEx */
 #define IS(x) (strcmp(n, x) == 0)
     if (IS("GetVersion")) { ret(c, 0, 0xC0000A04u); return 0; }
     if (IS("GetCommandLineA")) { ret(c, 0, gstr("MANXTT.EXE")); return 0; }
@@ -460,8 +461,25 @@ int mxt_hle_call(x86_cpu *c, uint32_t idx) {
     if (IS("auxGetNumDevs")) { ret(c, 0, 0); return 0; }
     if (IS("auxGetDevCapsA")) { ret(c, 3, 2); return 0; }
     if (IS("auxGetVolume") || IS("auxSetVolume")) { ret(c, 2, 2); return 0; }
-    if (IS("joyGetDevCapsA")) { ret(c, 3, 167); return 0; }
-    if (IS("joyGetPosEx")) { ret(c, 2, 167); return 0; }
+    if (IS("joyGetDevCapsA")) {          /* JOYCAPSA (404 bytes).  Only reported when the UI switched the joystick API on (STEER: tilt joystick), else "unplugged" */
+        uint32_t id = arg(c, 0), p = arg(c, 1), sz = arg(c, 2);
+        static int logged; if (logged++ < 3) fprintf(stderr, "[joy] joyGetDevCapsA id=%u size=%u on=%d\n", id, sz, mxt_joy_on);
+        if (!mxt_joy_on || id != 0 || !p || sz < 404) { ret(c, 3, 167); return 0; }
+        memset((void *)(uintptr_t)p, 0, 404); memcpy((char *)(uintptr_t)p + 4, "Android Pad", 12);
+        wr32(p + 36, 0); wr32(p + 40, 65535); wr32(p + 44, 0); wr32(p + 48, 65535); wr32(p + 52, 0); wr32(p + 56, 65535);
+        wr32(p + 60, 8); wr32(p + 64, 10); wr32(p + 68, 1000); wr32(p + 72, 0); wr32(p + 76, 65535); wr32(p + 80, 0); wr32(p + 84, 65535); wr32(p + 88, 0); wr32(p + 92, 65535);
+        wr32(p + 96, 1); wr32(p + 100, 6); wr32(p + 104, 3); wr32(p + 108, 32);        /* HASZ; 6 axes max, 3 used; 32 buttons max */
+        ret(c, 3, 0); return 0; }
+    if (IS("joyGetPosEx")) {             /* JOYINFOEX (52 bytes): dwSize, dwFlags, X, Y, Z, R, U, V, buttons, button number, POV */
+        uint32_t id = arg(c, 0), p = arg(c, 1);
+        if (!mxt_joy_on || id != 0 || !p) { ret(c, 2, 167); return 0; }
+        static unsigned polls; static uint32_t lastflags;
+        uint32_t fl = rd32(p + 4);
+        if (polls++ < 3 || fl != lastflags) { fprintf(stderr, "[joy] joyGetPosEx poll #%u size=%u flags=%08x (X=%d Y=%d Z=%d buttons=%08x)\n", polls, rd32(p), fl, mxt_joy_axis[0], mxt_joy_axis[1], mxt_joy_axis[2], (unsigned)mxt_joy_buttons); lastflags = fl; }
+        wr32(p + 8, (uint32_t)mxt_joy_axis[0]); wr32(p + 12, (uint32_t)mxt_joy_axis[1]); wr32(p + 16, (uint32_t)mxt_joy_axis[2]);
+        wr32(p + 20, 32767); wr32(p + 24, 32767); wr32(p + 28, 32767);
+        wr32(p + 32, mxt_joy_buttons); wr32(p + 36, 0); wr32(p + 40, 0xFFFF);
+        ret(c, 2, 0); return 0; }
     if (IS("DirectDrawCreate")) { wr32(arg(c, 1), mxt_com_new_dd()); ret(c, 3, 0); return 0; }
     if (IS("DirectInputCreateA")) { wr32(arg(c, 2), mxt_com_new_di()); ret(c, 4, 0); return 0; }
     if (IS("DirectSoundCreate")) { wr32(arg(c, 1), mxt_com_new_ds()); ret(c, 3, 0); return 0; }

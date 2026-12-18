@@ -35,6 +35,35 @@ static uint32_t val(void) {
     default: return rnd();                                                  /* rarely wild */
     }
 }
+static void wrf(uint32_t a, float f) { memcpy((void *)(uintptr_t)a, &f, 4); }
+static float rf(float lo, float hi) { return lo + (hi - lo) * (float)(rnd() % 100000) / 100000.0f; }
+static void setup_new(x86_cpu *c, const char *name, uint32_t ebp) {
+    uint32_t P = ARENA + 0x300000;
+    for (uint32_t o = 0; o < 0x4000; o += 4) wrf(P + o, rf(-300.0f, 300.0f));
+    if (!strcmp(name, "vtx_xf")) {
+        c->r[ESP] = ebp - 0x80;
+        wr4(ebp + 8, P); wr4(ebp + 0xc, P + 0x100); wr4(ebp + 0x10, P + 0x800); wr4(ebp + 0x14, P + 0x400); wr4(ebp + 0x18, 1 + rnd() % 5); wr4(ebp + 0x20, P + 0x600);
+        for (int k = 0; k < 12; k++) wrf(P + 4 * k, rf(-2.0f, 2.0f));
+        for (int k = 0; k < 12; k++) wrf(P + 0x400 + 0x20 + 4 * (k & 1), rf(100.0f, 400.0f));
+        wr4(P + 0x600, rnd() % 300); wr4(P + 0x604, rnd() % 200); wr4(P + 0x608, 300 + rnd() % 340); wr4(P + 0x60c, 200 + rnd() % 280);
+        wr4(ebp - 0x10, rnd() % 3); wr4(c->r[ESP], rnd());
+        c->r[EBX] = P; c->r[ECX] = P + 0x100; c->r[EDX] = P + 0x800; c->r[EDI] = P + 0x400; c->r[ESI] = P + 0x600;
+    } else if (!strcmp(name, "span_af")) {
+        c->r[ESP] = ebp - 0x80;
+        for (int k = 0; k < 8; k++) wrf(ebp + 8 + 4 * k, rf(-40.0f, 40.0f));
+        wrf(ebp + 0x28, rf(0.5f, 4.0f)); wrf(ebp + 0x2c, rf(0.5f, 4.0f));
+        wr4(ebp + 0x30, P + 0x1000); wr4(ebp + 0x34, P + 0x2000); wr4(ebp + 0x38, 1 + rnd() % 64);
+        wrf(0x493b44, 65536.0f);
+        wr4(0x555390, 1 + rnd() % 3); wr4(0x555394, 16 * (1 + rnd() % 3)); wr4(0x4912d8, rnd() % 1024);
+        c->r[ESP] = ebp - 0x100;
+    } else {                                                   /* edge_a / edge_b */
+        wr4(0x493594, P); wr4(0x49358c, 10 + rnd() % 30); wr4(0x493588, 20 + rnd() % 30);
+        wrf(0x4935ac, rf(0.5f, 70000.0f)); wrf(0x4935a8, 65536.0f);
+        for (uint32_t o = 0x4c; o < 0x400; o += 4) wr4(P + o, (rnd() & 3) ? (rnd() % 60) : rnd());
+        for (uint32_t o = 0x4c; o < 0x400; o += 4) if (rnd() & 1) wrf(P + o, rf(-50.0f, 300.0f));
+        c->r[ESI] = P + 0x2000; wr4(P + 0x2000, 1 + rnd() % 6); c->r[EBX] = rnd() % 12; c->r[ESP] = ebp - 0x80;
+    }
+}
 static void setup_state(x86_cpu *c, const char *name) {
     memset(c, 0, sizeof *c); c->eflags = 0x202 | (rnd() & 0x8d5); c->fcw = 0x37f; c->fp_top = (int)(rnd() % 8);
     for (int k = 0; k < 8; k++) c->st[k] = (double)((int32_t)(rnd() % 2000) - 1000) / (double)(1 + rnd() % 8);
@@ -52,7 +81,8 @@ static void setup_state(x86_cpu *c, const char *name) {
         wr4(ebp - 0x84, 1 + rnd() % 4); wr4(ebp - 0x4c, ARENA + ((rnd() % 0x20) << 16)); wr4(ebp - 0x48, ARENA + 0x600000 + ((rnd() % 0x100000) & ~3u));
         wr4(0x493708, ARENA + 0x6000); wr4(0x4936a8, rnd() % 6);
     }
-    c->r[ESI] = (!strcmp(name, "scan_op") || !strcmp(name, "scan_tp")) ? (rnd() & 1 ? 0x4936cc : 0x493698) : c->r[ESI];
+    if (!strcmp(name, "vtx_xf") || !strcmp(name, "span_af") || !strcmp(name, "edge_a") || !strcmp(name, "edge_b")) setup_new(c, name, ebp);
+    if (!strcmp(name, "scan_op") || !strcmp(name, "scan_tp")) c->r[ESI] = rnd() & 1 ? 0x4936cc : 0x493698;
 }
 static int run_region(const char *name, int cases) {
     uint32_t entries[16]; int ne = x86_region_entries(name, entries, 16);
@@ -82,9 +112,9 @@ int main(int argc, char **argv) {
     for (uint32_t i = 0; i < ASIZE; i += 4) wr4(ARENA + i, rnd());
     signal(SIGSEGV, onsegv); signal(SIGBUS, onsegv); signal(SIGALRM, onsegv);
     x86_hooks_verify = 1;
-    static const char *names[] = { "scan_o2", "scan_t2", "scan_op", "scan_tp" };
+    static const char *names[] = { "scan_o2", "scan_t2", "scan_op", "scan_tp", "edge_a", "edge_b", "vtx_xf", "span_af", "edge_c", "edge_d", "vtx_a", "vtx_b", "cull", "dlist", "objloop", "sprobj", "spr_b4" };
     int bad = 0;
-    for (int i = 0; i < 4; i++) if (argc <= 3 || !strcmp(argv[3], names[i])) bad += run_region(names[i], cases);
+    for (int i = 0; i < 17; i++) if (argc <= 3 || !strcmp(argv[3], names[i])) bad += run_region(names[i], cases);
     printf("region_test: %s\n", bad ? "FAIL" : "ALL OK");
     return bad ? 1 : 0;
 }

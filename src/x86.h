@@ -35,6 +35,7 @@ void x86_stop(x86_cpu *c, const char *fmt, ...);
 int  x86_step(x86_cpu *c);
 void x86_run(x86_cpu *c, uint64_t budget);   /* fast path: runs up to `budget` instructions */
 void x86_flush_flags(x86_cpu *c);
+extern int mxt_new_regions;        /* 0 = file mxt_regions_off: the v54 regions (everything after the four mapper loops) are not installed */
 extern int x86_hooks_verify;       /* 1 = verify every region hook against the reference interpreter (file mxt_hooks_verify) */
 void x86_regions_report(void);
 void x86_region_reset(void);

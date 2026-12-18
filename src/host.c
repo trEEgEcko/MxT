@@ -274,6 +274,8 @@ static void *game_thread(void *arg) {
         if (access(sp, F_OK) == 0) { mxt_audio_off = 1; fprintf(stderr, "[audio] sound OFF (mxt_sound_off exists)\n"); } }
       { char vp[1100]; snprintf(vp, sizeof vp, "%s/mxt_hooks_verify", dir);
         if (access(vp, F_OK) == 0) { x86_hooks_verify = 1; fprintf(stderr, "[verify] ALL region hooks run in VERIFY mode (mxt_hooks_verify exists): slower, but every call is checked against the reference\n"); } }
+      { char rp[1100]; snprintf(rp, sizeof rp, "%s/mxt_regions_off", dir);
+        if (access(rp, F_OK) == 0) { mxt_new_regions = 0; fprintf(stderr, "[hooks] v54 regions OFF (mxt_regions_off exists): only the four v53 mapper regions\n"); } }
       { char hp[1100]; snprintf(hp, sizeof hp, "%s/mxt_hooks_off", dir);
         if (access(hp, F_OK) == 0) { mxt_new_hooks = 0; fprintf(stderr, "[hooks] race hooks OFF (mxt_hooks_off exists)\n"); }
         snprintf(hp, sizeof hp, "%s/mxt_trace_on", dir);
@@ -377,12 +379,14 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v53)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v54)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
     return 0;
 }
+extern volatile int mxt_joy_on; extern volatile int mxt_joy_axis[3]; extern volatile uint32_t mxt_joy_buttons;
+void mxt_host_joy(int on, int x, int y, int z, uint32_t buttons) { mxt_joy_axis[0] = x; mxt_joy_axis[1] = y; mxt_joy_axis[2] = z; mxt_joy_buttons = buttons; mxt_joy_on = on; }
 void mxt_host_stop(void) { want_stop = 1; }
 int mxt_host_running(char *reason, int n) { if (reason && n > 0) snprintf(reason, n, "%s", stop_text); return running; }
 uint32_t mxt_host_frame(uint32_t *out) {

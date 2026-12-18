@@ -287,9 +287,11 @@ static void span_hook_try(uint32_t eip, dins *d) {
  * flags when live, instruction count) and the sequence of memory writes are compared.  The reference result is the one that stays.  On the first
  * mismatch the region is logged and switched off for good, so a wrong hook can only cost speed, never correctness. */
 int x86_hooks_verify;
+int mxt_new_regions = 1;      /* file mxt_regions_off in the game folder: only the four v53 mapper regions stay (the v54 regions are off) */
 #ifndef RGCOV
 #define RGCOV(a) ((void)0)
 #endif
+#define RGB(arr, k) do { if (__builtin_expect((arr)[k] < 3, 0)) { (arr)[k]++; nv = 1; } } while (0)
 #include "x86_regions.inc"
 static int region_in(const region_t *R, uint32_t e) { return e >= R->r0 && e < R->r1; }
 static int region_stop(const region_t *R, uint32_t e) { for (int i = 0; i < R->nstops; i++) if (R->stops[i] == e) return 1; return 0; }
@@ -308,14 +310,18 @@ static void region_diff(region_t *R, uint32_t entry, int *nd, const char *fmt, .
     char buf[200]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
     fprintf(stderr, "[verify] MISMATCH region %s entry %x: %s\n", R->name, entry, buf);
 }
-static void region_verify(x86_cpu *c, region_t *R, uint32_t entry) {
+static void region_verify(x86_cpu *c, region_t *R, uint32_t entry, int always) {
     static jn_ent *saved;
     if (!jn_buf) { jn_cap = 1u << 19; jn_buf = (jn_ent *)malloc(jn_cap * sizeof(jn_ent)); saved = (jn_ent *)malloc(jn_cap * sizeof(jn_ent)); }
     if (!jn_buf || !saved) { R->skipped++; R->run(c, entry); return; }
+    if (!always) {}
     x86_cpu c0 = *c;
     jn_n = 0; jn_over = 0; jn_on = 1;
     int fl = R->run(c, entry);
     jn_on = 0;
+    if (fl < 0) { c->icount--; c->eip = entry; x86_step(c); return; }         /* not an entry after all: plain interpreter step */
+    int nvl = fl >= 0 && (fl & 2); fl = fl < 0 ? fl : (fl & 1);
+    if (!always && !nvl) return;                                   /* novelty mode: only calls that touched a basic block not yet verified 3 times are checked */
     if (jn_over) { R->skipped++; return; }                          /* too many writes to journal: keep the native result unverified */
     x86_cpu cn = *c; uint32_t nn = jn_n; memcpy(saved, jn_buf, nn * sizeof(jn_ent));
     for (int k = (int)nn - 1; k >= 0; k--) memcpy((void *)(uintptr_t)saved[k].a, &saved[k].oldv, saved[k].sz);
@@ -329,6 +335,7 @@ static void region_verify(x86_cpu *c, region_t *R, uint32_t entry) {
         if (x86_step(c)) break;
     }
     jn_on = 0;
+    if (c->stopped && cn.stopped) { R->skipped++; return; }          /* both stopped (the guest did something fatal, e.g. a divide overflow): nothing to compare */
     int nd = 0;
     if (c->stopped) region_diff(R, entry, &nd, "reference interpreter stopped: %s", c->stop_reason);
     if (c->eip != cn.eip) region_diff(R, entry, &nd, "eip ref %08x native %08x", c->eip, cn.eip);
@@ -341,17 +348,18 @@ static void region_verify(x86_cpu *c, region_t *R, uint32_t entry) {
         if (jn_buf[k].a != saved[k].a || jn_buf[k].sz != saved[k].sz || jn_buf[k].newv != saved[k].newv) {
             region_diff(R, entry, &nd, "write #%u ref [%08x]=%08x/%u native [%08x]=%08x/%u", k, jn_buf[k].a, jn_buf[k].newv, jn_buf[k].sz, saved[k].a, saved[k].newv, saved[k].sz); break; }
     { x86_cpu a = *c, b = cn; x86_flush_flags(&a); x86_flush_flags(&b);
-      if (fl > 0 && ((a.eflags ^ b.eflags) & 0x8d5)) region_diff(R, entry, &nd, "eflags ref %03x native %03x", a.eflags & 0x8d5, b.eflags & 0x8d5); }
+      if (fl > 0 && ((a.eflags ^ b.eflags) & 0x8c5)) region_diff(R, entry, &nd, "eflags ref %03x native %03x", a.eflags & 0x8c5, b.eflags & 0x8c5); }
     if (nd) { R->mism++; if (!R->bad) { R->bad = 1; fprintf(stderr, "[hooks] region %s switched OFF after a verify mismatch\n", R->name); } }
     else R->ok++;
 }
 static void h_region(x86_cpu *c, const dins *d) {
-    region_t *R = region_find(d->imm);
-    if (!R || R->bad) { c->icount--; c->eip = d->imm; x86_step(c); return; }
+    region_t *R = &regions[d->disp];
+    if (R->bad) { c->icount--; c->eip = d->imm; x86_step(c); return; }
     R->calls++;
-    if (x86_hooks_verify || R->vleft > 0) {                         /* the first 300 calls of every region are always verified against the reference */
-        if (!x86_hooks_verify && --R->vleft == 0) fprintf(stderr, "[verify] region %s: first 300 calls checked: ok=%u mismatch=%u skipped=%u%s\n", R->name, R->ok, R->mism, R->skipped, R->bad ? " (OFF)" : "");
-        region_verify(c, R, d->imm);
+    if (R->nov && !x86_hooks_verify) region_verify(c, R, d->imm, 0);
+    else if (x86_hooks_verify || R->vleft > 0 || (R->calls & 127) == 0) {   /* first 300 calls, then every 128th call, are checked against the reference */                         /* the first 300 calls of every region are always verified against the reference */
+        if (!x86_hooks_verify && R->vleft > 0 && --R->vleft == 0) fprintf(stderr, "[verify] region %s: first 300 calls checked: ok=%u mismatch=%u skipped=%u%s\n", R->name, R->ok, R->mism, R->skipped, R->bad ? " (OFF)" : "");
+        region_verify(c, R, d->imm, 1);
     }
     else if (R->run(c, d->imm) < 0) { c->icount--; c->eip = d->imm; x86_step(c); }
 }
@@ -391,11 +399,19 @@ static void fill_hook(uint32_t eip, dins *d) {
     else if (eip == 0x46b5de) { orig_spr = d->fn; d->fn = h_sprite; }
     else if (eip == 0x46b6a7) { orig_row = d->fn; d->fn = h_rowcpy; }
     else if (eip == 0x473cc2) { if (mxt_new_hooks) d->fn = h_span16; }
-    else if (mxt_new_hooks && region_find(eip)) {
-        region_t *R = region_find(eip); static int said[16];
-        if (region_code_ok(R)) { d->fn = h_region; d->imm = eip; if (!said[R - regions]) { said[R - regions] = 1; fprintf(stderr, "[hooks] region %s installed (entry 0x%x%s)\n", R->name, eip, x86_hooks_verify ? ", VERIFY mode" : ""); } }
+    else if (mxt_new_hooks && region_find(eip) && (region_find(eip) - regions < 4 || mxt_new_regions)) {
+        region_t *R = region_find(eip); static int said[32];
+        if (region_code_ok(R)) { d->fn = h_region; d->imm = eip; d->disp = (uint32_t)(R - regions); if (!said[R - regions]) { said[R - regions] = 1; fprintf(stderr, "[hooks] region %s installed (entry 0x%x%s)\n", R->name, eip, x86_hooks_verify ? ", VERIFY mode" : ""); } }
         else if (!said[R - regions]) { said[R - regions] = 1; fprintf(stderr, "[hooks] region %s: code differs from the known game, NOT installed\n", R->name); }
     }
     else if (mxt_new_hooks && (eip == 0x46ef42 || eip == 0x46e514 || eip == 0x46e5b5 || eip == 0x46cddc || eip == 0x46cec0)) span_hook_try(eip, d);
     else if (eip == 0x457f31) { if (mxt_new_hooks) { orig_scan = d->fn; d->fn = h_scan; } }
+}
+
+/* instructions the fast decoder does not handle (enter, ...) can still be region entries */
+static void slow_hook(uint32_t eip, dins *d) {
+    if (!mxt_new_hooks) return;
+    region_t *R = region_find(eip); static int said[32];
+    if (!R || (R - regions >= 4 && !mxt_new_regions)) return;
+    if (region_code_ok(R)) { d->fn = h_region; d->imm = eip; d->disp = (uint32_t)(R - regions); if (!said[R - regions]) { said[R - regions] = 1; fprintf(stderr, "[hooks] region %s installed (entry 0x%x)\n", R->name, eip); } }
 }

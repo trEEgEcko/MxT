@@ -327,7 +327,7 @@ case 0x66: if (*p >= 0x40 && *p <= 0x4f) { d->a = *p & 7; d->cc = *p >= 0x48; p+
     default: break;
     }
 done:
-    if (d->fn == h_slow) { d->next = eip; d->imm = eip; return d; }       /* next is set by caller path below */
+    if (d->fn == h_slow) { d->next = eip; d->imm = eip; slow_hook(eip, d); return d; }       /* next is set by caller path below */
     uint32_t len = (uint32_t)(p - (const uint8_t *)(uintptr_t)eip);
     (void)skipped;
     /* for relative jumps/calls, convert the stored displacement into an absolute target */

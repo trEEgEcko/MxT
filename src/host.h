@@ -22,6 +22,8 @@ int mxt_host_racing(void);
 void mxt_audio_mix(int16_t *out, uint32_t frames);
 uint32_t mxt_audio_plays(void);
 int  mxt_audio_active(void);
+/* joystick API (WinMM joyGetPosEx) for the game: on=0 reports "unplugged"; x,y,z = 0..65535 (32767 = centre), buttons = bit mask */
+void mxt_host_joy(int on, int x, int y, int z, uint32_t buttons);
 /* start a 12 s profile window (the PROF button) */
 void mxt_host_prof(void);
 #endif
