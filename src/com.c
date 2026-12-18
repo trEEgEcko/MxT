@@ -4,6 +4,7 @@
 #include "hle.h"
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <stdlib.h>
 #include <math.h>
 #include <pthread.h>
@@ -14,6 +15,7 @@ uint32_t mxt_disp_bpp_now(void);
 uint8_t mxt_keys[256];
 /* virtual mouse: the host pushes relative moves (one is handed out per poll), buttons are plain flags */
 uint8_t mxt_mouse_btn[4];
+volatile int mxt_fps_cap;
 static int mq_dx[64], mq_dy[64]; static unsigned mq_w, mq_r;
 void mxt_mouse_push(int dx, int dy) {
     unsigned w = mq_w; if (w - __atomic_load_n(&mq_r, __ATOMIC_ACQUIRE) >= 64) return;
@@ -318,6 +320,13 @@ int mxt_com_call(x86_cpu *c, const char *name, int na) {
         if (IS("GetAttachedSurface")) { if (s->back && surfs[s->back].used) { uint32_t bo = surfs[s->back].obj; wr32(bo + 4, rd32(bo + 4) + 1); wr32(arg(c, 2), bo); RET(0); } RET(0x8876021Au); }
         if (IS("Flip")) {
             mxt_st_flip++;
+            if (mxt_fps_cap > 0) {                      /* optional frame limiter (UI: FPS LIMIT) - saves battery and heat; the game clock is real time */
+                static uint64_t next_ns; struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+                uint64_t now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec, iv = 1000000000ull / (uint64_t)mxt_fps_cap;
+                if (next_ns == 0 || now > next_ns + 4 * iv) next_ns = now;
+                if (now < next_ns) { struct timespec sl = { 0, (long)(next_ns - now) }; nanosleep(&sl, 0); }
+                next_ns += iv;
+            }
             if (s->back) { surf_t *b = &surfs[s->back]; memcpy((void *)(uintptr_t)s->buf, (void *)(uintptr_t)b->buf, s->pitch * s->h); }
             mxt_frames++; c->yield = 1; RET(0);
         }

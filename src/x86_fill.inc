@@ -310,6 +310,7 @@ static void region_diff(region_t *R, uint32_t entry, int *nd, const char *fmt, .
     char buf[200]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
     fprintf(stderr, "[verify] MISMATCH region %s entry %x: %s\n", R->name, entry, buf);
 }
+static uint64_t vclock(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
 static void region_verify_inner(x86_cpu *c, region_t *R, uint32_t entry, int always) {
     static jn_ent *saved;
     if (!jn_buf) { jn_cap = 1u << 19; jn_buf = (jn_ent *)malloc(jn_cap * sizeof(jn_ent)); saved = (jn_ent *)malloc(jn_cap * sizeof(jn_ent)); }
@@ -321,12 +322,14 @@ static void region_verify_inner(x86_cpu *c, region_t *R, uint32_t entry, int alw
     jn_on = 0;
     if (fl < 0) { c->icount--; c->eip = entry; x86_step(c); return; }         /* not an entry after all: plain interpreter step */
     int nvl = fl >= 0 && (fl & 2); fl = fl < 0 ? fl : (fl & 1);
+    R->lastnv = nvl;
     uint64_t used = c->icount - c0.icount;
-    if (!x86_hooks_verify && used > 150000) { R->skipped++; return; }      /* v56: a huge call (a whole polygon) is not verified: it costs ~80 ms in the reference interpreter and the same blocks are verified on the small calls */
+    if (!x86_hooks_verify && used > 150000 && R->ok + R->mism >= 12) { R->skipped++; return; }      /* v56: a huge call (a whole polygon) is not verified: it costs ~80 ms in the reference interpreter and the same blocks are verified on the small calls */
     if (!always && !nvl) return;                                   /* novelty mode: only calls that touched a basic block not yet verified 3 times are checked */
     if (jn_over) { R->skipped++; return; }                          /* too many writes to journal: keep the native result unverified */
     x86_cpu cn = *c; uint32_t nn = jn_n; memcpy(saved, jn_buf, nn * sizeof(jn_ent));
     for (int k = (int)nn - 1; k >= 0; k--) memcpy((void *)(uintptr_t)saved[k].a, &saved[k].oldv, saved[k].sz);
+    uint64_t tv = vclock();
     /* flags liveness at the exit is encoded by running the native code once more? no: recompute from the exit address below */
     *c = c0; c->eip = entry; c->icount--;                          /* the dispatch of the hook already counted the first instruction */
     jn_n = 0; jn_over = 0; jn_on = 1;
@@ -353,13 +356,19 @@ static void region_verify_inner(x86_cpu *c, region_t *R, uint32_t entry, int alw
       if (fl > 0 && ((a.eflags ^ b.eflags) & 0x8c5)) region_diff(R, entry, &nd, "eflags ref %03x native %03x", a.eflags & 0x8c5, b.eflags & 0x8c5); }
     if (nd) { R->mism++; if (!R->bad) { R->bad = 1; fprintf(stderr, "[hooks] region %s switched OFF after a verify mismatch\n", R->name); } }
     else R->ok++;
+    R->vns += vclock() - tv; R->didv = 1;
 }
-static uint64_t vclock(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
 static void region_verify(x86_cpu *c, region_t *R, uint32_t entry, int always) {
-    uint64_t t0 = vclock();
+    R->didv = 0;
     region_verify_inner(c, R, entry, always);
-    R->vns += vclock() - t0;
-    if (!x86_hooks_verify && R->vleft > 0 && R->vns > 1500000000ull) { R->vleft = 0; fprintf(stderr, "[verify] region %s: verify time budget (1.5 s) used after %u calls: ok=%u mismatch=%u skipped=%u%s\n", R->name, R->calls, R->ok, R->mism, R->skipped, R->bad ? " (OFF)" : ""); }
+    if (R->didv && !x86_hooks_verify && R->vleft > 0 && R->vns > 1500000000ull) { R->vleft = 0; fprintf(stderr, "[verify] region %s: verify time budget (1.5 s) used after %u calls: ok=%u mismatch=%u skipped=%u%s\n", R->name, R->calls, R->ok, R->mism, R->skipped, R->bad ? " (OFF)" : ""); }
+    if (R->nov && !x86_hooks_verify && !R->bad) {      /* novelty mode costs a journal per call: stop after 150000 calls in a row that reached no new basic block */
+        if (R->lastnv) R->quiet = 0;
+        else if (++R->quiet == 150000) {
+            int done = 0; for (int k = 0; k < R->nblk; k++) if (R->seen[k] >= 3) done++;
+            R->nov = 0; fprintf(stderr, "[verify] region %s: novelty verify finished after %u calls: %d/%d blocks verified, ok=%u mismatch=%u skipped=%u (sampling continues)\n", R->name, R->calls, done, R->nblk, R->ok, R->mism, R->skipped);
+        }
+    }
 }
 static void h_region(x86_cpu *c, const dins *d) {
     region_t *R = &regions[d->disp];

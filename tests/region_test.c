@@ -58,6 +58,9 @@ static void setup_new(x86_cpu *c, const char *name, uint32_t ebp) {
         wrf(0x493b44, 65536.0f);
         wr4(0x555390, 1 + rnd() % 3); wr4(0x555394, 16 * (1 + rnd() % 3)); wr4(0x4912d8, rnd() % 1024);
         c->r[ESP] = ebp - 0x100;
+    } else if (!strcmp(name, "cull")) {
+        c->r[EAX] = P; c->r[EDX] = P + 0x40; c->r[EBX] = P + 0x80; c->r[ECX] = P + 0xc0; c->r[ESP] = ebp - 0x80;
+        for (int k = 0; k < 24; k++) wrf(P + 4 * k, rf(-50.0f, 50.0f));
     } else {                                                   /* edge_a / edge_b */
         wr4(0x493594, P); wr4(0x49358c, 10 + rnd() % 30); wr4(0x493588, 20 + rnd() % 30);
         wrf(0x4935ac, rf(0.5f, 70000.0f)); wrf(0x4935a8, 65536.0f);
@@ -83,7 +86,7 @@ static void setup_state(x86_cpu *c, const char *name) {
         wr4(ebp - 0x84, 1 + rnd() % 4); wr4(ebp - 0x4c, ARENA + ((rnd() % 0x20) << 16)); wr4(ebp - 0x48, ARENA + 0x600000 + ((rnd() % 0x100000) & ~3u));
         wr4(0x493708, ARENA + 0x6000); wr4(0x4936a8, rnd() % 6);
     }
-    if (!strcmp(name, "vtx_xf") || !strcmp(name, "span_af") || !strcmp(name, "edge_a") || !strcmp(name, "edge_b")) setup_new(c, name, ebp);
+    if (!strcmp(name, "vtx_xf") || !strcmp(name, "span_af") || !strcmp(name, "edge_a") || !strcmp(name, "edge_b") || !strcmp(name, "cull")) setup_new(c, name, ebp);
     if (!strcmp(name, "scan_op") || !strcmp(name, "scan_tp")) c->r[ESI] = rnd() & 1 ? 0x4936cc : 0x493698;
 }
 static int run_region(const char *name, int cases) {
@@ -115,9 +118,9 @@ int main(int argc, char **argv) {
     signal(SIGSEGV, onsegv); signal(SIGBUS, onsegv); signal(SIGALRM, onsegv);
     x86_test_patches_hook();
     x86_hooks_verify = 1;
-    static const char *names[] = { "scan_o2", "scan_t2", "scan_op", "scan_tp", "edge_a", "edge_b", "vtx_xf", "span_af", "edge_c", "edge_d", "vtx_a", "vtx_b", "cull", "dlist", "objloop", "sprobj", "spr_b4" };
+    static const char *names[] = { "scan_o2", "scan_t2", "scan_op", "scan_tp", "edge_a", "edge_b", "vtx_xf", "span_af", "edge_c", "edge_d", "vtx_a", "vtx_b", "cull", "dlist", "objloop", "sprobj" };
     int bad = 0;
-    for (int i = 0; i < 17; i++) if (argc <= 3 || !strcmp(argv[3], names[i])) bad += run_region(names[i], cases);
+    for (int i = 0; i < 16; i++) if (argc <= 3 || !strcmp(argv[3], names[i])) bad += run_region(names[i], cases);
     printf("region_test: %s\n", bad ? "FAIL" : "ALL OK");
     return bad ? 1 : 0;
 }

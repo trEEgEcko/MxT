@@ -1,0 +1,3 @@
+# v59 - dual-purpose Up/Down buttons
+User wants the two arrow buttons (Up/Down keys 0xc8/0xd0) to be menu up/down AND gear up/down in manual transmission, instead of extra buttons. They already sent those keys in the race (EXE reads Up/Down at 0x410bc7, 0x4143b2, 0x423b31, 0x42eacf ... near the Left/Right steering checks), so no new key code was needed: v59 only makes the same two buttons visible in the menus too (mode 0; layout checked: no overlap with the settings buttons or PROF). With a gamepad connected they are hidden in the race like the other touch buttons (D-pad up/down / R1/L1 do the same).
+UNVERIFIED on device: that Up/Down really shift gears in manual mode (the keys are the same ones the buttons already sent) and that the menus react to Up/Down.

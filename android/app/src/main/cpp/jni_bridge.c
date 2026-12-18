@@ -88,3 +88,7 @@ JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeProf(JNIEnv *env, 
 JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeJoy(JNIEnv *env, jobject o, jboolean on, jint x, jint y, jint z, jint buttons) {
     mxt_host_joy(on ? 1 : 0, x, y, z, (uint32_t)buttons);
 }
+
+JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeFpsCap(JNIEnv *env, jobject o, jint fps) {
+    mxt_host_fps_cap(fps);
+}

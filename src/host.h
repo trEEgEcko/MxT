@@ -24,6 +24,8 @@ uint32_t mxt_audio_plays(void);
 int  mxt_audio_active(void);
 /* joystick API (WinMM joyGetPosEx) for the game: on=0 reports "unplugged"; x,y,z = 0..65535 (32767 = centre), buttons = bit mask */
 void mxt_host_joy(int on, int x, int y, int z, uint32_t buttons);
+/* frame limiter: 0 = off, else frames per second at every Flip */
+void mxt_host_fps_cap(int fps);
 /* start a 12 s profile window (the PROF button) */
 void mxt_host_prof(void);
 #endif

@@ -379,7 +379,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v56)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v59)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
@@ -387,6 +387,8 @@ int mxt_host_start(const char *exe_path) {
 }
 extern volatile int mxt_joy_on; extern volatile int mxt_joy_axis[3]; extern volatile uint32_t mxt_joy_buttons;
 void mxt_host_joy(int on, int x, int y, int z, uint32_t buttons) { mxt_joy_axis[0] = x; mxt_joy_axis[1] = y; mxt_joy_axis[2] = z; mxt_joy_buttons = buttons; mxt_joy_on = on; }
+extern volatile int mxt_fps_cap;
+void mxt_host_fps_cap(int fps) { mxt_fps_cap = fps < 0 ? 0 : fps; }
 void mxt_host_stop(void) { want_stop = 1; }
 int mxt_host_running(char *reason, int n) { if (reason && n > 0) snprintf(reason, n, "%s", stop_text); return running; }
 uint32_t mxt_host_frame(uint32_t *out) {

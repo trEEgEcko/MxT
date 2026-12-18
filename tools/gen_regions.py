@@ -184,7 +184,8 @@ def x87(i):
             if sub in (2, 3): return f'fcmp(c, *ST(c, 0), *ST(c, {rm}));' + (' fpop(c);' if sub == 3 else '')
             return f'*ST(c, 0) = farith({sub}, *ST(c, 0), *ST(c, {rm}));'
         if opc in (0xdc, 0xde):
-            if sub in (2, 3) or (opc == 0xde and sub == 3 and rm == 1): raise SystemExit('fcom unsupported: ' + i.t)
+            if opc == 0xde and sub == 3 and rm == 1: return 'fcmp(c, *ST(c, 0), *ST(c, 1)); fpop(c); fpop(c);'
+            if sub in (2, 3): raise SystemExit('fcom unsupported: ' + i.t)
             s = f'*ST(c, {rm}) = farith({FMAP[sub]}, *ST(c, {rm}), *ST(c, 0));'
             return s + (' fpop(c);' if opc == 0xde else '')
         raise SystemExit('x87 da reg unsupported: ' + i.t)
@@ -325,8 +326,13 @@ def gen_region(name, ranges, entries):
             return out
         if op.startswith('j') or op in ('loop', 'loope', 'loopne', 'jecxz', 'jcxz'):
             raise RuntimeError('control flow not supported: ' + i.t)
+        if op == 'fwait': out.append(cm); return out
+        if op == 'fstcw': out.append(f'{cm} wr({memexpr(ops[0])[1]}, 2, c->fcw);'); return out          # 9b d9 /7: two interpreter instructions (weight 2)
+        if op == 'fstsw' and ops[0] == 'ax': out.append(f'{cm} eax = (eax & 0xffff0000u) | sw_top(c);'); return out
         if op.startswith('f'):
             out.append(f'{cm} {x87(i)}'); return out
+        if op.startswith('set') and ('j' + op[3:]) in JCC:
+            out.append(f'{cm} {{ {flush} uint32_t v_ = (uint32_t)cond_l(c, {JCC["j" + op[3:]]}); {wv(ops[0], "v_", 1)} }}'); return out
         if op == 'push':
             out.append(f'{cm} {{ uint32_t v_ = {rv(ops[0])}; esp -= 4; wr(esp, 4, v_); }}'); return out
         if op == 'pop':
@@ -433,7 +439,7 @@ def gen_region(name, ranges, entries):
     cnt2 = {}; cur = None
     for i in ins:
         if i.a in leaders: cur = i.a; cnt2[cur] = 0
-        if i.op not in ('call', 'ret') and i.a not in stepped and not (i.op == 'jmp' and not re.fullmatch(r'0x[0-9a-f]+', i.ops[0])): cnt2[cur] += 1
+        if i.op not in ('call', 'ret') and i.a not in stepped and not (i.op == 'jmp' and not re.fullmatch(r'0x[0-9a-f]+', i.ops[0])): cnt2[cur] += 2 if i.op in ('fstcw', 'fstsw') else 1
     body = [re.sub(r'@@([0-9a-f]+)@@', lambda m: str(cnt2[int(m.group(1), 16)]), b_) for b_ in body]
     # fall off the end of the last range
     last = ins[-1]
@@ -474,7 +480,6 @@ FUNCS = {   # name: (function range, region)
     'dlist':   ((0x44b440, 0x44baa4), (0x44b440, 0x44baa4)),     # display-list interpreter
     'objloop': ((0x457aa4, 0x4587d0), (0x457aa4, 0x4587d0)),     # object table walker with the x87 setup code
     'sprobj':  ((0x4748e0, 0x475e5c), (0x4748e0, 0x475e5c)),
-    'spr_b4':  ((0x46b4b0, 0x46b60e), (0x46b4b0, 0x46b60e)),
 }
 HEAVY = ('scan_o2', 'scan_t2', 'scan_op', 'scan_tp', 'span_af')     # the pixel loops: verified by sampling (first 300 calls + every 128th), the rest by novelty (every basic block is verified on its first executions)
 REGIONS = [(n, [reg], auto_entries(fn, reg)) for n, (fn, reg) in FUNCS.items()]
@@ -491,9 +496,9 @@ print('void x86_test_patches(void) {')
 for va, n, neu in inreg:
     for k in range(n): print(f'    *(volatile uint8_t *)(uintptr_t)0x{va + k:x}u = 0x{neu[k]:02x};')
 print('}')
-print('typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; uint64_t vns; } region_t;')
+print('typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; uint64_t vns; int lastnv, didv; uint32_t quiet; uint8_t *seen; int nblk; } region_t;')
 print('static region_t regions[] = {')
 for name, ranges, entries, crc in tab:
     nst = f'(int)(sizeof rg_{name}_stops / sizeof rg_{name}_stops[0])'
-    print(f'    {{ "{name}", RG_{name.upper()}_CRC, rg_{name}_entries, (int)(sizeof rg_{name}_entries / sizeof rg_{name}_entries[0]), rg_{name}_stops, {nst}, 0x{ranges[0][0]:x}u, 0x{ranges[-1][1]:x}u, rg_{name}_run, 0, 0, 0, 0, 0, 300, {0 if name in HEAVY else 1} }},')
+    print(f'    {{ "{name}", RG_{name.upper()}_CRC, rg_{name}_entries, (int)(sizeof rg_{name}_entries / sizeof rg_{name}_entries[0]), rg_{name}_stops, {nst}, 0x{ranges[0][0]:x}u, 0x{ranges[-1][1]:x}u, rg_{name}_run, 0, 0, 0, 0, 0, 300, {0 if name in HEAVY else 1}, 0, 0, 0, 0, rg_{name}_seen, (int)sizeof rg_{name}_seen }},')
 print('};')

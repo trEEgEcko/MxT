@@ -47,6 +47,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeMouseButton(int b, boolean down);
     native boolean nativeRacing();
     native void nativeProf();
+    native void nativeFpsCap(int fps);
     native void nativeJoy(boolean on, int x, int y, int z, int buttons);
 
     // Game folder on the phone (the user's own files, never in the APK).
@@ -54,7 +55,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v56";
+    static final String VERSION = "v59";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -78,11 +79,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         new Btn("RES",    null, 0, 0, 0.32f, 2.40f, 3.60f, 0.80f, -4,  0, 2),
         new Btn("STEER",  null, 0, 0, 0.32f, 3.40f, 3.60f, 0.80f, -5,  0, 2),
         new Btn("TOUCH",  null, 0, 0, 0.32f, 4.40f, 3.60f, 0.80f, -6,  0, 2),
+        new Btn("FPS",    null, 0, 0, 4.10f, 1.40f, 3.60f, 0.80f, -7,  0, 2),    // second column
+        new Btn("TILTSENS", null, 0, 0, 4.10f, 2.40f, 3.60f, 0.80f, -8,  0, 2),
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
-        new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 1),   // gear up
-        new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 1),   // gear down
+        new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 0),   // Up arrow: menu up / gear up (manual transmission), menus and race
+        new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 0),   // Down arrow: menu down / gear down
         new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
         new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
         new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
@@ -96,13 +99,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     volatile boolean dirty = true, racing;
 
     static boolean visible(Btn b, boolean race) { return b.mode == 0 || (b.mode == 1 && race) || (b.mode == 2 && !race); }
-    boolean vis(Btn b, boolean race) { if (padPresent && !touchAlways && b.mode == 1) return false; return visible(b, race); }   // a connected pad hides the race touch buttons
+    boolean vis(Btn b, boolean race) { if (padPresent && !touchAlways && race && (b.mode == 1 || b.scan == 0xc8 || b.scan == 0xd0)) return false; return visible(b, race); }   // a connected pad hides the race touch buttons
 
     // ---- settings (saved) ----
     static final String[] FN = { "NEAREST", "SHARP", "BILINEAR", "TRILINEAR" };
     static final String[] RN = { "NATIVE", "720p", "480p" };
     static final String[] SN = { "BUTTONS", "TILT", "TILT+JOY (test)" };
-    volatile int filter = 1, res = 0, steer = 0;
+    static final String[] FPN = { "OFF", "60", "45", "30" };
+    static final int[] FPV = { 0, 60, 45, 30 };
+    static final String[] TN = { "SOFT", "NORMAL", "STRONG" };
+    static final float[] TFULL = { 42f, 28f, 18f };       // degrees of wheel turn for full lock
+    volatile int filter = 1, res = 0, steer = 0, fpsIdx = 0, tsens = 1;
     volatile boolean touchAlways = false;
     SharedPreferences prefs;
     String labelOf(Btn b) {
@@ -111,6 +118,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             case -4: return "RES: " + (filter == 1 ? "AUTO" : RN[res]);
             case -5: return "STEER: " + SN[steer];
             case -6: return "TOUCH UI: " + (touchAlways ? "ALWAYS" : "AUTO");
+            case -7: return "FPS LIMIT: " + FPN[fpsIdx];
+            case -8: return "TILT: " + TN[tsens];
             default: return b.label;
         }
     }
@@ -119,7 +128,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         else if (which == -4) res = (res + 1) % RN.length;
         else if (which == -5) { steer = (steer + 1) % SN.length; hd.post(this::sensorUpdate); }
         else if (which == -6) touchAlways = !touchAlways;
-        prefs.edit().putInt("filter", filter).putInt("res", res).putInt("steer", steer).putBoolean("touch", touchAlways).apply();
+        else if (which == -7) { fpsIdx = (fpsIdx + 1) % FPN.length; nativeFpsCap(FPV[fpsIdx]); }
+        else if (which == -8) tsens = (tsens + 1) % TN.length;
+        prefs.edit().putInt("filter", filter).putInt("res", res).putInt("steer", steer).putBoolean("touch", touchAlways).putInt("fps", fpsIdx).putInt("tsens", tsens).apply();
         hd.post(this::applyDisplay);
         dirty = true;
     }
@@ -211,7 +222,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             float sx, sy;                                        // the "up" vector in screen coordinates (x right, y up)
             if (rot == Surface.ROTATION_90) { sx = -gy; sy = gx; } else if (rot == Surface.ROTATION_270) { sx = gy; sy = -gx; } else { sx = gx; sy = gy; }
             float deg = (float) Math.toDegrees(Math.atan2(-sx, sy));     // + = turned clockwise = steer right
-            float a = Math.min(1f, Math.max(0f, (Math.abs(deg) - 6f) / 22f));
+            float a = Math.min(1f, Math.max(0f, (Math.abs(deg) - 5f) / (TFULL[tsens] - 5f)));
             float v = deg < 0 ? -a : a;
             tilt = tilt * 0.65f + v * 0.35f;
         }
@@ -264,6 +275,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         prefs = getSharedPreferences("mxt", MODE_PRIVATE);
         filter = Math.max(0, Math.min(FN.length - 1, prefs.getInt("filter", 1))); res = Math.max(0, Math.min(RN.length - 1, prefs.getInt("res", 0)));
         steer = Math.max(0, Math.min(SN.length - 1, prefs.getInt("steer", 0))); touchAlways = prefs.getBoolean("touch", false);
+        fpsIdx = Math.max(0, Math.min(FPN.length - 1, prefs.getInt("fps", 0))); tsens = Math.max(0, Math.min(TN.length - 1, prefs.getInt("tsens", 1)));
+        nativeFpsCap(FPV[fpsIdx]);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();

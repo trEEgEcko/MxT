@@ -4664,7 +4664,7 @@ static int rg_cull_run(x86_cpu *c, uint32_t entry) {    /* returns 1 if the flag
     case 0x45ca70u: goto L_45ca70;
     default: return -1;
     }
-L_45ca70:; RGCOV(0x45ca70u); RGB(rg_cull_seen, 0); n += 14;
+L_45ca70:; RGCOV(0x45ca70u); RGB(rg_cull_seen, 0); n += 16;
     /* 45ca70: fld DWORD PTR [ebx+0x4] */ fpush(c, fload_f32((0u + ebx + 4u)));
     /* 45ca73: fsub DWORD PTR [edx+0x4] */ *ST(c, 0) = farith(4, *ST(c, 0), fload_f32((0u + edx + 4u)));
     /* 45ca76: fld DWORD PTR [eax] */ fpush(c, fload_f32((0u + eax)));
@@ -4677,10 +4677,10 @@ L_45ca70:; RGCOV(0x45ca70u); RGB(rg_cull_seen, 0); n += 14;
     /* 45ca86: fmulp st(1),st */ *ST(c, 1) = farith(1, *ST(c, 1), *ST(c, 0)); fpop(c);
     /* 45ca88: fsubp st(1),st */ *ST(c, 1) = farith(4, *ST(c, 1), *ST(c, 0)); fpop(c);
     /* 45ca8a: fldz */ fpush(c, 0.0);
-    /* 45ca8c: fcompp */ { c->eip = 0x45ca8cu; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x45ca8eu && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
+    /* 45ca8c: fcompp */ fcmp(c, *ST(c, 0), *ST(c, 1)); fpop(c); fpop(c);
     /* 45ca8e: fnstsw ax */ eax = (eax & 0xffff0000u) | sw_top(c);
     /* 45ca90: sahf */ { c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); c->eflags = (c->eflags & ~0xd5u) | ((eax >> 8) & 0xd5u) | 2u; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 45ca91: setbe al */ { c->eip = 0x45ca91u; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x45ca94u && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
+    /* 45ca91: setbe al */ { c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; uint32_t v_ = (uint32_t)cond_l(c, 6); eax = (eax & ~(0xffu << 0)) | (((v_) & 0xffu) << 0); }
 L_45ca94:; RGCOV(0x45ca94u); RGB(rg_cull_seen, 1); n += 0;
     /* 45ca94: ret */ { c->eip = 0x45ca94u; fl = 1; goto done; }
 L_45caa0:; RGCOV(0x45caa0u); RGB(rg_cull_seen, 2); n += 1;
@@ -5454,16 +5454,16 @@ static int rg_objloop_run(x86_cpu *c, uint32_t entry) {    /* returns 1 if the f
     case 0x4587c1u: goto L_4587c1;
     default: return -1;
     }
-L_457aa4:; RGCOV(0x457aa4u); RGB(rg_objloop_seen, 0); n += 7;
+L_457aa4:; RGCOV(0x457aa4u); RGB(rg_objloop_seen, 0); n += 11;
     /* 457aa4: push eax */ { uint32_t v_ = eax; esp -= 4; wr(esp, 4, v_); }
-    /* 457aa5: fstcw WORD PTR [esp] */ { c->eip = 0x457aa5u; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x457aa9u && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 457aa9: fwait */ { c->eip = 0x457aa9u; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x457aaau && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
+    /* 457aa5: fstcw WORD PTR [esp] */ wr((0u + esp), 2, c->fcw);
+    /* 457aa9: fwait */
     /* 457aaa: push DWORD PTR [esp] */ { uint32_t v_ = rd((0u + esp), 4); esp -= 4; wr(esp, 4, v_); }
     /* 457aad: mov BYTE PTR [esp+0x1],0x1f */ wr((0u + esp + 1u), 1, 31u);
     /* 457ab2: fldcw WORD PTR [esp] */ c->fcw = (uint16_t)rd((0u + esp), 2);
     /* 457ab5: frndint */ *ST(c, 0) = frnd(c, *ST(c, 0));
     /* 457ab7: fldcw WORD PTR [esp+0x4] */ c->fcw = (uint16_t)rd((0u + esp + 4u), 2);
-    /* 457abb: fwait */ { c->eip = 0x457abbu; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x457abcu && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
+    /* 457abb: fwait */
     /* 457abc: lea esp,[esp+0x8] */ esp = (0u + esp + 8u);
 L_457ac0:; RGCOV(0x457ac0u); RGB(rg_objloop_seen, 1); n += 0;
     /* 457ac0: ret */ { c->eip = 0x457ac0u; fl = 1; goto done; }
@@ -8933,174 +8933,26 @@ done:
     c->icount += n - 1;
     return fl + (nv ? 2 : 0);
 }
-#define RG_SPR_B4_CRC 0xcb227b89u
-static uint8_t rg_spr_b4_seen[16];
-static const uint32_t rg_spr_b4_entries[] = { 0x46b4b0u };
-static const uint32_t rg_spr_b4_stops[] = { 0x46b60du };
-static int rg_spr_b4_run(x86_cpu *c, uint32_t entry) {    /* returns 1 if the flags are live at the exit, 0 if dead, -1 bad entry */
-    uint32_t *R = c->r; uint64_t n = 0; int fl = 1, nv = 0;
-    uint32_t eax = R[EAX], ebx = R[EBX], ecx = R[ECX], edx = R[EDX], esi = R[ESI], edi = R[EDI], ebp = R[EBP], esp = R[ESP];
-    uint32_t la = c->la, lb = c->lb, lcf = c->lcf, lres = c->lres, lop = c->lop, cf = f_cf(c);
-    (void)la; (void)lb; (void)lcf; (void)lres; (void)lop; (void)cf;
-    switch (entry) {
-    case 0x46b4b0u: goto L_46b4b0;
-    default: return -1;
-    }
-L_46b4b0:; RGCOV(0x46b4b0u); RGB(rg_spr_b4_seen, 0); n += 13;
-    /* 46b4b0: push ebp */ { uint32_t v_ = ebp; esp -= 4; wr(esp, 4, v_); }
-    /* 46b4b1: push esi */ { uint32_t v_ = esi; esp -= 4; wr(esp, 4, v_); }
-    /* 46b4b2: push edi */ { uint32_t v_ = edi; esp -= 4; wr(esp, 4, v_); }
-    /* 46b4b3: push ebx */ { uint32_t v_ = ebx; esp -= 4; wr(esp, 4, v_); }
-    /* 46b4b4: push ecx */ { uint32_t v_ = ecx; esp -= 4; wr(esp, 4, v_); }
-    /* 46b4b5: push edx */ { uint32_t v_ = edx; esp -= 4; wr(esp, 4, v_); }
-    /* 46b4b6: mov ebx,eax */ ebx = eax;
-    /* 46b4b8: xor ecx,ecx */ { uint32_t x_ = ecx, y_ = ecx, r_ = x_ ^ y_; ecx = r_; }
-    /* 46b4ba: mov eax,DWORD PTR [ebx+0x28] */ eax = rd((0u + ebx + 40u), 4);
-    /* 46b4bd: cdq */ edx = (uint32_t)((int32_t)eax >> 31);
-    /* 46b4be: mov cx,WORD PTR [ebx+0x1c] */ ecx = (ecx & 0xffff0000u) | ((rd((0u + ebx + 28u), 2)) & 0xffffu);
-    /* 46b4c2: or cx,cx */ { uint32_t x_ = (ecx & 0xffffu), y_ = (ecx & 0xffffu), r_; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); r_ = alu(c, 1, x_, y_, 2); ecx = (ecx & 0xffff0000u) | ((r_) & 0xffffu); la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b4c5: je 0x46b607 */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 4)) goto L_46b607;
-L_46b4cb:; RGCOV(0x46b4cbu); RGB(rg_spr_b4_seen, 1); n += 6;
-    /* 46b4cb: div ecx */ { c->eip = 0x46b4cbu; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x46b4cdu && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b4cd: mov ds:0x4934c0,eax */ wr(4797632u, 4, eax);
-    /* 46b4d2: mov eax,DWORD PTR [ebx+0x2c] */ eax = rd((0u + ebx + 44u), 4);
-    /* 46b4d5: cdq */ edx = (uint32_t)((int32_t)eax >> 31);
-    /* 46b4d6: mov cx,WORD PTR [ebx+0x1e] */ ecx = (ecx & 0xffff0000u) | ((rd((0u + ebx + 30u), 2)) & 0xffffu);
-    /* 46b4da: or cx,cx */ { uint32_t x_ = (ecx & 0xffffu), y_ = (ecx & 0xffffu), r_; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); r_ = alu(c, 1, x_, y_, 2); ecx = (ecx & 0xffff0000u) | ((r_) & 0xffffu); la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b4dd: je 0x46b607 */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 4)) goto L_46b607;
-L_46b4e3:; RGCOV(0x46b4e3u); RGB(rg_spr_b4_seen, 2); n += 7;
-    /* 46b4e3: div ecx */ { c->eip = 0x46b4e3u; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x46b4e5u && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b4e5: mov ds:0x4934c4,eax */ wr(4797636u, 4, eax);
-    /* 46b4ea: mov ecx,DWORD PTR [ebx+0x20] */ ecx = rd((0u + ebx + 32u), 4);
-    /* 46b4ed: mov eax,DWORD PTR [ebx+0x24] */ eax = rd((0u + ebx + 36u), 4);
-    /* 46b4f0: mov DWORD PTR ds:0x4934c8,ecx */ wr(4797640u, 4, ecx);
-    /* 46b4f6: mov ds:0x4934cc,eax */ wr(4797644u, 4, eax);
-    /* 46b4fb: test WORD PTR [ebx+0x14],0xffff */ { uint32_t x_ = rd((0u + ebx + 20u), 2), y_ = 65535u, r_; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); r_ = alu(c, 4, x_, y_, 2);  la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b501: je 0x46b518 */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 4)) goto L_46b518;
-L_46b503:; RGCOV(0x46b503u); RGB(rg_spr_b4_seen, 3); n += 4;
-    /* 46b503: mov eax,DWORD PTR [ebx+0x28] */ eax = rd((0u + ebx + 40u), 4);
-    /* 46b506: sub eax,DWORD PTR ds:0x4934c0 */ { uint32_t x_ = eax, y_ = rd(4797632u, 4), r_ = x_ - y_; eax = r_; }
-    /* 46b50c: add DWORD PTR ds:0x4934c8,eax */ { uint32_t x_ = rd(4797640u, 4), y_ = eax, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; wr(4797640u, 4, r_); }
-    /* 46b512: neg DWORD PTR ds:0x4934c0 */ { uint32_t x_ = rd(4797632u, 4), r_ = 0u - x_; wr(4797632u, 4, r_); }
-L_46b518:; RGCOV(0x46b518u); RGB(rg_spr_b4_seen, 4); n += 2;
-    /* 46b518: test WORD PTR [ebx+0x16],0xffff */ { uint32_t x_ = rd((0u + ebx + 22u), 2), y_ = 65535u, r_; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); r_ = alu(c, 4, x_, y_, 2);  la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b51e: je 0x46b535 */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 4)) goto L_46b535;
-L_46b520:; RGCOV(0x46b520u); RGB(rg_spr_b4_seen, 5); n += 4;
-    /* 46b520: mov eax,DWORD PTR [ebx+0x2c] */ eax = rd((0u + ebx + 44u), 4);
-    /* 46b523: sub eax,DWORD PTR ds:0x4934c4 */ { uint32_t x_ = eax, y_ = rd(4797636u, 4), r_ = x_ - y_; eax = r_; }
-    /* 46b529: add DWORD PTR ds:0x4934cc,eax */ { uint32_t x_ = rd(4797644u, 4), y_ = eax, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; wr(4797644u, 4, r_); }
-    /* 46b52f: neg DWORD PTR ds:0x4934c4 */ { uint32_t x_ = rd(4797636u, 4), r_ = 0u - x_; wr(4797636u, 4, r_); }
-L_46b535:; RGCOV(0x46b535u); RGB(rg_spr_b4_seen, 6); n += 6;
-    /* 46b535: xor edi,edi */ { uint32_t x_ = edi, y_ = edi, r_ = x_ ^ y_; edi = r_; }
-    /* 46b537: mov di,WORD PTR [ebx+0x1c] */ edi = (edi & 0xffff0000u) | ((rd((0u + ebx + 28u), 2)) & 0xffffu);
-    /* 46b53b: mov edx,DWORD PTR ds:0x4934c8 */ edx = rd(4797640u, 4);
-    /* 46b541: mov eax,edx */ eax = edx;
-    /* 46b543: push ebx */ { uint32_t v_ = ebx; esp -= 4; wr(esp, 4, v_); }
-    /* 46b544: mov ebx,0x491ee0 */ ebx = 4792032u;
-L_46b549:; RGCOV(0x46b549u); RGB(rg_spr_b4_seen, 7); n += 11;
-    /* 46b549: add eax,DWORD PTR ds:0x4934c0 */ { uint32_t x_ = eax, y_ = rd(4797632u, 4), c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; eax = r_; }
-    /* 46b54f: mov ecx,eax */ ecx = eax;
-    /* 46b551: mov esi,edx */ esi = edx;
-    /* 46b553: xor cx,cx */ { uint32_t x_ = (ecx & 0xffffu), y_ = (ecx & 0xffffu), r_ = x_ ^ y_; ecx = (ecx & 0xffff0000u) | ((r_) & 0xffffu); }
-    /* 46b556: xor si,si */ { uint32_t x_ = (esi & 0xffffu), y_ = (esi & 0xffffu), r_ = x_ ^ y_; esi = (esi & 0xffff0000u) | ((r_) & 0xffffu); }
-    /* 46b559: sub ecx,esi */ { uint32_t x_ = ecx, y_ = esi, r_ = x_ - y_; ecx = r_; }
-    /* 46b55b: sar ecx,0x10 */ { c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); ecx = shiftop(c, 7, ecx, 16, 4); la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b55e: mov edx,eax */ edx = eax;
-    /* 46b560: mov DWORD PTR [ebx+edi*4-0x4],ecx */ wr((0u + ebx + (edi * 4u) - 4u), 4, ecx);
-    /* 46b564: dec edi */ { uint32_t x_ = edi, r_ = x_ - 1u; edi = r_; la = x_; lb = 1; lres = r_; lcf = cf; lop = L_DEC; }
-    /* 46b565: jne 0x46b549 */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 5)) goto L_46b549;
-L_46b567:; RGCOV(0x46b567u); RGB(rg_spr_b4_seen, 8); n += 25;
-    /* 46b567: pop ebx */ { uint32_t v_ = rd(esp, 4); esp += 4; ebx = v_; }
-    /* 46b568: mov eax,ds:0x4912d8 */ eax = rd(4788952u, 4);
-    /* 46b56d: xor edx,edx */ { uint32_t x_ = edx, y_ = edx, r_ = x_ ^ y_; edx = r_; }
-    /* 46b56f: mov dx,WORD PTR [ebx+0x1c] */ edx = (edx & 0xffff0000u) | ((rd((0u + ebx + 28u), 2)) & 0xffffu);
-    /* 46b573: mov ecx,eax */ ecx = eax;
-    /* 46b575: sub ecx,edx */ { uint32_t x_ = ecx, y_ = edx, r_ = x_ - y_; ecx = r_; }
-    /* 46b577: mov DWORD PTR ds:0x493c60,ecx */ wr(4799584u, 4, ecx);
-    /* 46b57d: xor ecx,ecx */ { uint32_t x_ = ecx, y_ = ecx, r_ = x_ ^ y_; ecx = r_; }
-    /* 46b57f: mov cx,WORD PTR [ebx+0x1a] */ ecx = (ecx & 0xffff0000u) | ((rd((0u + ebx + 26u), 2)) & 0xffffu);
-    /* 46b583: mul ecx */ { uint64_t p_ = (uint64_t)eax * ecx; eax = (uint32_t)p_; edx = (uint32_t)(p_ >> 32); }
-    /* 46b585: mov cx,WORD PTR [ebx+0x18] */ ecx = (ecx & 0xffff0000u) | ((rd((0u + ebx + 24u), 2)) & 0xffffu);
-    /* 46b589: add eax,ecx */ { uint32_t x_ = eax, y_ = ecx, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; eax = r_; }
-    /* 46b58b: add eax,DWORD PTR ds:0x490c38 */ { uint32_t x_ = eax, y_ = rd(4787256u, 4), c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; eax = r_; }
-    /* 46b591: mov ds:0x493c64,eax */ wr(4799588u, 4, eax);
-    /* 46b596: mov edx,DWORD PTR [ebx+0x12] */ edx = rd((0u + ebx + 18u), 4);
-    /* 46b599: mov ecx,DWORD PTR ds:0x4934c8 */ ecx = rd(4797640u, 4);
-    /* 46b59f: shl edx,0x10 */ edx = edx << 16;
-    /* 46b5a2: shr ecx,0x10 */ ecx = ecx >> 16;
-    /* 46b5a5: add edx,DWORD PTR ds:0xa8fc84 */ { uint32_t x_ = edx, y_ = rd(11074692u, 4), c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; edx = r_; }
-    /* 46b5ab: add ecx,edx */ { uint32_t x_ = ecx, y_ = edx, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; ecx = r_; }
-    /* 46b5ad: mov esi,DWORD PTR [ebx+0x1e] */ esi = rd((0u + ebx + 30u), 4);
-    /* 46b5b0: mov eax,ds:0x4934cc */ eax = rd(4797644u, 4);
-    /* 46b5b5: and esi,0xffff */ { uint32_t x_ = esi, y_ = 65535u, r_ = x_ & y_; esi = r_; }
-    /* 46b5bb: mov ds:0x4934d0,eax */ wr(4797648u, 4, eax);
-    /* 46b5c0: mov ebp,DWORD PTR ds:0x493c64 */ ebp = rd(4799588u, 4);
-L_46b5c6:; RGCOV(0x46b5c6u); RGB(rg_spr_b4_seen, 9); n += 9;
-    /* 46b5c6: push ecx */ { uint32_t v_ = ecx; esp -= 4; wr(esp, 4, v_); }
-    /* 46b5c7: push esi */ { uint32_t v_ = esi; esp -= 4; wr(esp, 4, v_); }
-    /* 46b5c8: mov eax,ds:0x4934d0 */ eax = rd(4797648u, 4);
-    /* 46b5cd: push ebx */ { uint32_t v_ = ebx; esp -= 4; wr(esp, 4, v_); }
-    /* 46b5ce: shr eax,0x8 */ eax = eax >> 8;
-    /* 46b5d1: mov si,WORD PTR [ebx+0x1c] */ esi = (esi & 0xffff0000u) | ((rd((0u + ebx + 28u), 2)) & 0xffffu);
-    /* 46b5d5: xor al,al */ { uint32_t x_ = ((eax >> 0) & 0xffu), y_ = ((eax >> 0) & 0xffu), r_ = x_ ^ y_; eax = (eax & ~(0xffu << 0)) | (((r_) & 0xffu) << 0); }
-    /* 46b5d7: mov ebx,0x491ee0 */ ebx = 4792032u;
-    /* 46b5dc: add ecx,eax */ { uint32_t x_ = ecx, y_ = eax, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; ecx = r_; }
-L_46b5de:; RGCOV(0x46b5deu); RGB(rg_spr_b4_seen, 10); n += 4;
-    /* 46b5de: mov al,BYTE PTR [ecx] */ eax = (eax & ~(0xffu << 0)) | (((rd((0u + ecx), 1)) & 0xffu) << 0);
-    /* 46b5e0: add ecx,DWORD PTR [ebx+esi*4-0x4] */ { uint32_t x_ = ecx, y_ = rd((0u + ebx + (esi * 4u) - 4u), 4), c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; ecx = r_; }
-    /* 46b5e4: or al,al */ { uint32_t x_ = ((eax >> 0) & 0xffu), y_ = ((eax >> 0) & 0xffu), r_; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; fl_flush(c); r_ = alu(c, 1, x_, y_, 1); eax = (eax & ~(0xffu << 0)) | (((r_) & 0xffu) << 0); la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b5e6: je 0x46b5eb */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 4)) goto L_46b5eb;
-L_46b5e8:; RGCOV(0x46b5e8u); RGB(rg_spr_b4_seen, 11); n += 1;
-    /* 46b5e8: mov BYTE PTR [ebp+0x0],al */ wr((0u + ebp + 0u), 1, ((eax >> 0) & 0xffu));
-L_46b5eb:; RGCOV(0x46b5ebu); RGB(rg_spr_b4_seen, 12); n += 2;
-    /* 46b5eb: inc ebp */ { uint32_t x_ = ebp, r_ = x_ + 1u; ebp = r_; la = x_; lb = 1; lres = r_; lcf = cf; lop = L_INC; }
-    /* 46b5ec: dec si */ { c->eip = 0x46b5ecu; R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp; c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; for (int g_ = 0; c->eip != 0x46b5eeu && g_ < 4 && !c->stopped; g_++) x86_step(c); if (c->stopped) { c->icount += n - 1; return 1; } eax = R[EAX]; ebx = R[EBX]; ecx = R[ECX]; edx = R[EDX]; esi = R[ESI]; edi = R[EDI]; ebp = R[EBP]; esp = R[ESP]; la = c->la; lb = c->lb; lres = c->lres; lcf = c->lcf; lop = c->lop; cf = f_cf(c); }
-    /* 46b5ee: jne 0x46b5de */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 5)) goto L_46b5de;
-L_46b5f0:; RGCOV(0x46b5f0u); RGB(rg_spr_b4_seen, 13); n += 8;
-    /* 46b5f0: mov eax,ds:0x4934c4 */ eax = rd(4797636u, 4);
-    /* 46b5f5: add ebp,DWORD PTR ds:0x493c60 */ { uint32_t x_ = ebp, y_ = rd(4799584u, 4), c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; ebp = r_; }
-    /* 46b5fb: add DWORD PTR ds:0x4934d0,eax */ { uint32_t x_ = rd(4797648u, 4), y_ = eax, c_ = 0u; uint64_t t_ = (uint64_t)x_ + y_ + c_; uint32_t r_ = (uint32_t)t_; wr(4797648u, 4, r_); cf = (uint32_t)(t_ >> 32); la = x_; lb = y_; lcf = c_; lres = r_; lop = L_ADD; }
-    /* 46b601: pop ebx */ { uint32_t v_ = rd(esp, 4); esp += 4; ebx = v_; }
-    /* 46b602: pop esi */ { uint32_t v_ = rd(esp, 4); esp += 4; esi = v_; }
-    /* 46b603: pop ecx */ { uint32_t v_ = rd(esp, 4); esp += 4; ecx = v_; }
-    /* 46b604: dec esi */ { uint32_t x_ = esi, r_ = x_ - 1u; esi = r_; la = x_; lb = 1; lres = r_; lcf = cf; lop = L_DEC; }
-    /* 46b605: jne 0x46b5c6 */ c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop; if (cond_l(c, 5)) goto L_46b5c6;
-L_46b607:; RGCOV(0x46b607u); RGB(rg_spr_b4_seen, 14); n += 6;
-    /* 46b607: pop edx */ { uint32_t v_ = rd(esp, 4); esp += 4; edx = v_; }
-    /* 46b608: pop ecx */ { uint32_t v_ = rd(esp, 4); esp += 4; ecx = v_; }
-    /* 46b609: pop ebx */ { uint32_t v_ = rd(esp, 4); esp += 4; ebx = v_; }
-    /* 46b60a: pop edi */ { uint32_t v_ = rd(esp, 4); esp += 4; edi = v_; }
-    /* 46b60b: pop esi */ { uint32_t v_ = rd(esp, 4); esp += 4; esi = v_; }
-    /* 46b60c: pop ebp */ { uint32_t v_ = rd(esp, 4); esp += 4; ebp = v_; }
-L_46b60d:; RGCOV(0x46b60du); RGB(rg_spr_b4_seen, 15); n += 0;
-    /* 46b60d: ret */ { c->eip = 0x46b60du; fl = 1; goto done; }
-done:
-    R[EAX] = eax; R[EBX] = ebx; R[ECX] = ecx; R[EDX] = edx; R[ESI] = esi; R[EDI] = edi; R[EBP] = ebp; R[ESP] = esp;
-    c->la = la; c->lb = lb; c->lres = lres; c->lcf = lcf; c->lop = lop;
-    c->icount += n - 1;
-    return fl + (nv ? 2 : 0);
-}
 /* patch sites inside regions (the host applies them to the loaded image; tests call x86_test_patches() to do the same) */
 void x86_test_patches(void) {
     *(volatile uint8_t *)(uintptr_t)0x44b8a6u = 0xa0;
 }
-typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; uint64_t vns; } region_t;
+typedef struct { const char *name; uint32_t crc; const uint32_t *entries; int nentries; const uint32_t *stops; int nstops; uint32_t r0, r1; int (*run)(x86_cpu *, uint32_t); int bad; uint32_t ok, mism, skipped, calls; int vleft; int nov; uint64_t vns; int lastnv, didv; uint32_t quiet; uint8_t *seen; int nblk; } region_t;
 static region_t regions[] = {
-    { "scan_o2", RG_SCAN_O2_CRC, rg_scan_o2_entries, (int)(sizeof rg_scan_o2_entries / sizeof rg_scan_o2_entries[0]), rg_scan_o2_stops, (int)(sizeof rg_scan_o2_stops / sizeof rg_scan_o2_stops[0]), 0x46ca7bu, 0x46d012u, rg_scan_o2_run, 0, 0, 0, 0, 0, 300, 0 },
-    { "scan_t2", RG_SCAN_T2_CRC, rg_scan_t2_entries, (int)(sizeof rg_scan_t2_entries / sizeof rg_scan_t2_entries[0]), rg_scan_t2_stops, (int)(sizeof rg_scan_t2_stops / sizeof rg_scan_t2_stops[0]), 0x46d3cfu, 0x46df1eu, rg_scan_t2_run, 0, 0, 0, 0, 0, 300, 0 },
-    { "scan_op", RG_SCAN_OP_CRC, rg_scan_op_entries, (int)(sizeof rg_scan_op_entries / sizeof rg_scan_op_entries[0]), rg_scan_op_stops, (int)(sizeof rg_scan_op_stops / sizeof rg_scan_op_stops[0]), 0x46e059u, 0x46e84fu, rg_scan_op_run, 0, 0, 0, 0, 0, 300, 0 },
-    { "scan_tp", RG_SCAN_TP_CRC, rg_scan_tp_entries, (int)(sizeof rg_scan_tp_entries / sizeof rg_scan_tp_entries[0]), rg_scan_tp_stops, (int)(sizeof rg_scan_tp_stops / sizeof rg_scan_tp_stops[0]), 0x46ea7fu, 0x46f34du, rg_scan_tp_run, 0, 0, 0, 0, 0, 300, 0 },
-    { "edge_a", RG_EDGE_A_CRC, rg_edge_a_entries, (int)(sizeof rg_edge_a_entries / sizeof rg_edge_a_entries[0]), rg_edge_a_stops, (int)(sizeof rg_edge_a_stops / sizeof rg_edge_a_stops[0]), 0x46d03bu, 0x46d127u, rg_edge_a_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "edge_b", RG_EDGE_B_CRC, rg_edge_b_entries, (int)(sizeof rg_edge_b_entries / sizeof rg_edge_b_entries[0]), rg_edge_b_stops, (int)(sizeof rg_edge_b_stops / sizeof rg_edge_b_stops[0]), 0x46d127u, 0x46d1fdu, rg_edge_b_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "vtx_xf", RG_VTX_XF_CRC, rg_vtx_xf_entries, (int)(sizeof rg_vtx_xf_entries / sizeof rg_vtx_xf_entries[0]), rg_vtx_xf_stops, (int)(sizeof rg_vtx_xf_stops / sizeof rg_vtx_xf_stops[0]), 0x45cdc0u, 0x45cef0u, rg_vtx_xf_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "span_af", RG_SPAN_AF_CRC, rg_span_af_entries, (int)(sizeof rg_span_af_entries / sizeof rg_span_af_entries[0]), rg_span_af_stops, (int)(sizeof rg_span_af_stops / sizeof rg_span_af_stops[0]), 0x473b76u, 0x473e48u, rg_span_af_run, 0, 0, 0, 0, 0, 300, 0 },
-    { "edge_c", RG_EDGE_C_CRC, rg_edge_c_entries, (int)(sizeof rg_edge_c_entries / sizeof rg_edge_c_entries[0]), rg_edge_c_stops, (int)(sizeof rg_edge_c_stops / sizeof rg_edge_c_stops[0]), 0x46e857u, 0x46e96cu, rg_edge_c_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "edge_d", RG_EDGE_D_CRC, rg_edge_d_entries, (int)(sizeof rg_edge_d_entries / sizeof rg_edge_d_entries[0]), rg_edge_d_stops, (int)(sizeof rg_edge_d_stops / sizeof rg_edge_d_stops[0]), 0x46f355u, 0x46f600u, rg_edge_d_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "vtx_a", RG_VTX_A_CRC, rg_vtx_a_entries, (int)(sizeof rg_vtx_a_entries / sizeof rg_vtx_a_entries[0]), rg_vtx_a_stops, (int)(sizeof rg_vtx_a_stops / sizeof rg_vtx_a_stops[0]), 0x45cd10u, 0x45cdc0u, rg_vtx_a_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "vtx_b", RG_VTX_B_CRC, rg_vtx_b_entries, (int)(sizeof rg_vtx_b_entries / sizeof rg_vtx_b_entries[0]), rg_vtx_b_stops, (int)(sizeof rg_vtx_b_stops / sizeof rg_vtx_b_stops[0]), 0x45cef0u, 0x45cfd0u, rg_vtx_b_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "cull", RG_CULL_CRC, rg_cull_entries, (int)(sizeof rg_cull_entries / sizeof rg_cull_entries[0]), rg_cull_stops, (int)(sizeof rg_cull_stops / sizeof rg_cull_stops[0]), 0x45ca70u, 0x45cc20u, rg_cull_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "dlist", RG_DLIST_CRC, rg_dlist_entries, (int)(sizeof rg_dlist_entries / sizeof rg_dlist_entries[0]), rg_dlist_stops, (int)(sizeof rg_dlist_stops / sizeof rg_dlist_stops[0]), 0x44b440u, 0x44baa4u, rg_dlist_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "objloop", RG_OBJLOOP_CRC, rg_objloop_entries, (int)(sizeof rg_objloop_entries / sizeof rg_objloop_entries[0]), rg_objloop_stops, (int)(sizeof rg_objloop_stops / sizeof rg_objloop_stops[0]), 0x457aa4u, 0x4587d0u, rg_objloop_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "sprobj", RG_SPROBJ_CRC, rg_sprobj_entries, (int)(sizeof rg_sprobj_entries / sizeof rg_sprobj_entries[0]), rg_sprobj_stops, (int)(sizeof rg_sprobj_stops / sizeof rg_sprobj_stops[0]), 0x4748e0u, 0x475e5cu, rg_sprobj_run, 0, 0, 0, 0, 0, 300, 1 },
-    { "spr_b4", RG_SPR_B4_CRC, rg_spr_b4_entries, (int)(sizeof rg_spr_b4_entries / sizeof rg_spr_b4_entries[0]), rg_spr_b4_stops, (int)(sizeof rg_spr_b4_stops / sizeof rg_spr_b4_stops[0]), 0x46b4b0u, 0x46b60eu, rg_spr_b4_run, 0, 0, 0, 0, 0, 300, 1 },
+    { "scan_o2", RG_SCAN_O2_CRC, rg_scan_o2_entries, (int)(sizeof rg_scan_o2_entries / sizeof rg_scan_o2_entries[0]), rg_scan_o2_stops, (int)(sizeof rg_scan_o2_stops / sizeof rg_scan_o2_stops[0]), 0x46ca7bu, 0x46d012u, rg_scan_o2_run, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 0, rg_scan_o2_seen, (int)sizeof rg_scan_o2_seen },
+    { "scan_t2", RG_SCAN_T2_CRC, rg_scan_t2_entries, (int)(sizeof rg_scan_t2_entries / sizeof rg_scan_t2_entries[0]), rg_scan_t2_stops, (int)(sizeof rg_scan_t2_stops / sizeof rg_scan_t2_stops[0]), 0x46d3cfu, 0x46df1eu, rg_scan_t2_run, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 0, rg_scan_t2_seen, (int)sizeof rg_scan_t2_seen },
+    { "scan_op", RG_SCAN_OP_CRC, rg_scan_op_entries, (int)(sizeof rg_scan_op_entries / sizeof rg_scan_op_entries[0]), rg_scan_op_stops, (int)(sizeof rg_scan_op_stops / sizeof rg_scan_op_stops[0]), 0x46e059u, 0x46e84fu, rg_scan_op_run, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 0, rg_scan_op_seen, (int)sizeof rg_scan_op_seen },
+    { "scan_tp", RG_SCAN_TP_CRC, rg_scan_tp_entries, (int)(sizeof rg_scan_tp_entries / sizeof rg_scan_tp_entries[0]), rg_scan_tp_stops, (int)(sizeof rg_scan_tp_stops / sizeof rg_scan_tp_stops[0]), 0x46ea7fu, 0x46f34du, rg_scan_tp_run, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 0, rg_scan_tp_seen, (int)sizeof rg_scan_tp_seen },
+    { "edge_a", RG_EDGE_A_CRC, rg_edge_a_entries, (int)(sizeof rg_edge_a_entries / sizeof rg_edge_a_entries[0]), rg_edge_a_stops, (int)(sizeof rg_edge_a_stops / sizeof rg_edge_a_stops[0]), 0x46d03bu, 0x46d127u, rg_edge_a_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_edge_a_seen, (int)sizeof rg_edge_a_seen },
+    { "edge_b", RG_EDGE_B_CRC, rg_edge_b_entries, (int)(sizeof rg_edge_b_entries / sizeof rg_edge_b_entries[0]), rg_edge_b_stops, (int)(sizeof rg_edge_b_stops / sizeof rg_edge_b_stops[0]), 0x46d127u, 0x46d1fdu, rg_edge_b_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_edge_b_seen, (int)sizeof rg_edge_b_seen },
+    { "vtx_xf", RG_VTX_XF_CRC, rg_vtx_xf_entries, (int)(sizeof rg_vtx_xf_entries / sizeof rg_vtx_xf_entries[0]), rg_vtx_xf_stops, (int)(sizeof rg_vtx_xf_stops / sizeof rg_vtx_xf_stops[0]), 0x45cdc0u, 0x45cef0u, rg_vtx_xf_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_vtx_xf_seen, (int)sizeof rg_vtx_xf_seen },
+    { "span_af", RG_SPAN_AF_CRC, rg_span_af_entries, (int)(sizeof rg_span_af_entries / sizeof rg_span_af_entries[0]), rg_span_af_stops, (int)(sizeof rg_span_af_stops / sizeof rg_span_af_stops[0]), 0x473b76u, 0x473e48u, rg_span_af_run, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 0, rg_span_af_seen, (int)sizeof rg_span_af_seen },
+    { "edge_c", RG_EDGE_C_CRC, rg_edge_c_entries, (int)(sizeof rg_edge_c_entries / sizeof rg_edge_c_entries[0]), rg_edge_c_stops, (int)(sizeof rg_edge_c_stops / sizeof rg_edge_c_stops[0]), 0x46e857u, 0x46e96cu, rg_edge_c_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_edge_c_seen, (int)sizeof rg_edge_c_seen },
+    { "edge_d", RG_EDGE_D_CRC, rg_edge_d_entries, (int)(sizeof rg_edge_d_entries / sizeof rg_edge_d_entries[0]), rg_edge_d_stops, (int)(sizeof rg_edge_d_stops / sizeof rg_edge_d_stops[0]), 0x46f355u, 0x46f600u, rg_edge_d_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_edge_d_seen, (int)sizeof rg_edge_d_seen },
+    { "vtx_a", RG_VTX_A_CRC, rg_vtx_a_entries, (int)(sizeof rg_vtx_a_entries / sizeof rg_vtx_a_entries[0]), rg_vtx_a_stops, (int)(sizeof rg_vtx_a_stops / sizeof rg_vtx_a_stops[0]), 0x45cd10u, 0x45cdc0u, rg_vtx_a_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_vtx_a_seen, (int)sizeof rg_vtx_a_seen },
+    { "vtx_b", RG_VTX_B_CRC, rg_vtx_b_entries, (int)(sizeof rg_vtx_b_entries / sizeof rg_vtx_b_entries[0]), rg_vtx_b_stops, (int)(sizeof rg_vtx_b_stops / sizeof rg_vtx_b_stops[0]), 0x45cef0u, 0x45cfd0u, rg_vtx_b_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_vtx_b_seen, (int)sizeof rg_vtx_b_seen },
+    { "cull", RG_CULL_CRC, rg_cull_entries, (int)(sizeof rg_cull_entries / sizeof rg_cull_entries[0]), rg_cull_stops, (int)(sizeof rg_cull_stops / sizeof rg_cull_stops[0]), 0x45ca70u, 0x45cc20u, rg_cull_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_cull_seen, (int)sizeof rg_cull_seen },
+    { "dlist", RG_DLIST_CRC, rg_dlist_entries, (int)(sizeof rg_dlist_entries / sizeof rg_dlist_entries[0]), rg_dlist_stops, (int)(sizeof rg_dlist_stops / sizeof rg_dlist_stops[0]), 0x44b440u, 0x44baa4u, rg_dlist_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_dlist_seen, (int)sizeof rg_dlist_seen },
+    { "objloop", RG_OBJLOOP_CRC, rg_objloop_entries, (int)(sizeof rg_objloop_entries / sizeof rg_objloop_entries[0]), rg_objloop_stops, (int)(sizeof rg_objloop_stops / sizeof rg_objloop_stops[0]), 0x457aa4u, 0x4587d0u, rg_objloop_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_objloop_seen, (int)sizeof rg_objloop_seen },
+    { "sprobj", RG_SPROBJ_CRC, rg_sprobj_entries, (int)(sizeof rg_sprobj_entries / sizeof rg_sprobj_entries[0]), rg_sprobj_stops, (int)(sizeof rg_sprobj_stops / sizeof rg_sprobj_stops[0]), 0x4748e0u, 0x475e5cu, rg_sprobj_run, 0, 0, 0, 0, 0, 300, 1, 0, 0, 0, 0, rg_sprobj_seen, (int)sizeof rg_sprobj_seen },
 };
