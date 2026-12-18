@@ -35,6 +35,7 @@ import android.view.View;
 import android.view.WindowManager;
 import java.io.File;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
@@ -55,7 +56,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v59";
+    static final String VERSION = "v60";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -72,20 +73,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         // menus: just ESC and ENTER (everything else is the mouse)
         new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.50f, 1.00f, 0x01, 0, 2),
         new Btn("ENTER", null, 1, 0, 0.32f, 1.55f, 1.50f, 1.00f, 0x1c, 0, 2),
-        new Btn("LOG",   null, 0, 0, 0.32f, 0.30f, 1.16f, 0.80f, -1,   0, 2),   // share the log (scan -1 = not a key)
-        new Btn("PROF",  null, 0, 0, 0.20f, 5.80f, 1.30f, 0.80f, -2,   0, 0),   // 12 s profile into the log (scan -2), menus and race
-        // settings (menus only; the label is built from the current value, scan -3.. = setting buttons)
-        new Btn("FILTER", null, 0, 0, 0.32f, 1.40f, 3.60f, 0.80f, -3,  0, 2),
-        new Btn("RES",    null, 0, 0, 0.32f, 2.40f, 3.60f, 0.80f, -4,  0, 2),
-        new Btn("STEER",  null, 0, 0, 0.32f, 3.40f, 3.60f, 0.80f, -5,  0, 2),
-        new Btn("TOUCH",  null, 0, 0, 0.32f, 4.40f, 3.60f, 0.80f, -6,  0, 2),
-        new Btn("FPS",    null, 0, 0, 4.10f, 1.40f, 3.60f, 0.80f, -7,  0, 2),    // second column
-        new Btn("TILTSENS", null, 0, 0, 4.10f, 2.40f, 3.60f, 0.80f, -8,  0, 2),
+        new Btn("SET",   null, 0, 0, 0.20f, 5.80f, 1.30f, 0.80f, -9,   0, 0),   // opens the quick settings card (scan -9), menus and race
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
-        new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 0),   // Up arrow: menu up / gear up (manual transmission), menus and race
-        new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 0),   // Down arrow: menu down / gear down
+        new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 1),   // gear up (Up arrow key; manual transmission)
+        new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 1),   // gear down (Down arrow key)
         new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
         new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
         new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
@@ -99,40 +92,104 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     volatile boolean dirty = true, racing;
 
     static boolean visible(Btn b, boolean race) { return b.mode == 0 || (b.mode == 1 && race) || (b.mode == 2 && !race); }
-    boolean vis(Btn b, boolean race) { if (padPresent && !touchAlways && race && (b.mode == 1 || b.scan == 0xc8 || b.scan == 0xd0)) return false; return visible(b, race); }   // a connected pad hides the race touch buttons
-
-    // ---- settings (saved) ----
-    static final String[] FN = { "NEAREST", "SHARP", "BILINEAR", "TRILINEAR" };
-    static final String[] RN = { "NATIVE", "720p", "480p" };
-    static final String[] SN = { "BUTTONS", "TILT", "TILT+JOY (test)" };
-    static final String[] FPN = { "OFF", "60", "45", "30" };
-    static final int[] FPV = { 0, 60, 45, 30 };
-    static final String[] TN = { "SOFT", "NORMAL", "STRONG" };
-    static final float[] TFULL = { 42f, 28f, 18f };       // degrees of wheel turn for full lock
-    volatile int filter = 1, res = 0, steer = 0, fpsIdx = 0, tsens = 1;
-    volatile boolean touchAlways = false;
-    SharedPreferences prefs;
-    String labelOf(Btn b) {
-        switch (b.scan) {
-            case -3: return "FILTER: " + FN[filter];
-            case -4: return "RES: " + (filter == 1 ? "AUTO" : RN[res]);
-            case -5: return "STEER: " + SN[steer];
-            case -6: return "TOUCH UI: " + (touchAlways ? "ALWAYS" : "AUTO");
-            case -7: return "FPS LIMIT: " + FPN[fpsIdx];
-            case -8: return "TILT: " + TN[tsens];
-            default: return b.label;
-        }
+    boolean vis(Btn b, boolean race) {
+        if (race && padPresent && !touchAlways && b.mode == 1) return false;                       // a connected pad hides the race touch buttons
+        if (race && ctl == 1 && b.mode == 1 && (b.scan == 0xcb || b.scan == 0xcd)) return false;   // analog stick replaces the left/right buttons
+        return visible(b, race);
     }
-    void setting(int which) {
-        if (which == -3) filter = (filter + 1) % FN.length;
-        else if (which == -4) res = (res + 1) % RN.length;
-        else if (which == -5) { steer = (steer + 1) % SN.length; hd.post(this::sensorUpdate); }
-        else if (which == -6) touchAlways = !touchAlways;
-        else if (which == -7) { fpsIdx = (fpsIdx + 1) % FPN.length; nativeFpsCap(FPV[fpsIdx]); }
-        else if (which == -8) tsens = (tsens + 1) % TN.length;
-        prefs.edit().putInt("filter", filter).putInt("res", res).putInt("steer", steer).putBoolean("touch", touchAlways).putInt("fps", fpsIdx).putInt("tsens", tsens).apply();
+
+    // ---- settings (saved); opened from the SET button as a quick card ----
+    static final String[] FN = { "Nearest", "Sharp", "Bilinear", "Trilinear" };
+    static final String[] RN = { "Native", "720p", "480p" };
+    static final String[] FPN = { "Off", "60", "45", "30" };
+    static final int[] FPV = { 0, 60, 45, 30 };
+    static final String[] CN = { "D-pad", "Analog" };
+    static final String[] TU = { "Auto", "Always" };
+    static final String[] ON = { "Low", "Medium", "High" };
+    static final float[] OPA = { 0.45f, 0.75f, 1.0f };
+    static final String[] TOOLS = { "Share log", "Profile 12 s" };
+    static final String[][] CG = { FPN, FN, RN, CN, TU, ON, TOOLS };
+    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Steering (touch)", "Touch controls with a pad", "Control opacity", "Tools" };
+    static final int[] COLUMN = { 0, 0, 0, 1, 1, 1, 1 };
+    volatile int filter = 1, res = 0, fpsIdx = 0, ctl = 0, opac = 2;
+    volatile boolean touchAlways = false, cardOpen = false;
+    SharedPreferences prefs;
+    String labelOf(Btn b) { return b.label; }
+
+    int curVal(int g) {
+        switch (g) { case 0: return fpsIdx; case 1: return filter; case 2: return res; case 3: return ctl; case 4: return touchAlways ? 1 : 0; case 5: return opac; default: return -1; }
+    }
+    void applySetting(int g, int v) {
+        if (g == 0) { fpsIdx = v; nativeFpsCap(FPV[v]); }
+        else if (g == 1) filter = v;
+        else if (g == 2) res = v;
+        else if (g == 3) { ctl = v; stickX = 0; stickDX = 0; stickDY = 0; }
+        else if (g == 4) touchAlways = v == 1;
+        else if (g == 5) opac = v;
+        else if (g == 6) { cardOpen = false; if (v == 0) shareLog(); else nativeProf(); }
+        prefs.edit().putInt("filter", filter).putInt("res", res).putInt("fps", fpsIdx).putInt("ctl", ctl).putInt("opac", opac).putBoolean("touch", touchAlways).apply();
         hd.post(this::applyDisplay);
         dirty = true;
+    }
+
+    // ---- the quick card (all drawn on the game canvas; units u = screen height / 10) ----
+    static final class CardItem {
+        final int g, v; final String text; final RectF r;
+        CardItem(int g, int v, String text, RectF r) { this.g = g; this.v = v; this.text = text; this.r = r; }
+    }
+    static RectF cardRect(int W, int H) {
+        float u = H / 10f, cw = Math.min(W * 0.94f, 19f * u), ch = Math.min(H * 0.96f, 8.1f * u);
+        return new RectF((W - cw) / 2f, (H - ch) / 2f, (W + cw) / 2f, (H + ch) / 2f);
+    }
+    static RectF closeRect(RectF card, float u) { return new RectF(card.right - 1.4f * u, card.top + 0.25f * u, card.right - 0.35f * u, card.top + 1.05f * u); }
+    static ArrayList<CardItem> cardItems(RectF card, float u) {
+        ArrayList<CardItem> L = new ArrayList<>();
+        float pad = 0.5f * u, colW = (card.width() - 3f * pad) / 2f;
+        float[] y = { card.top + 1.35f * u, card.top + 1.35f * u };
+        for (int g = 0; g < CG.length; g++) {
+            int col = COLUMN[g];
+            float x0 = card.left + pad + col * (colW + pad), by = y[col] + 0.5f * u, gap = 0.12f * u;
+            String[] opts = CG[g];
+            float bw = (colW - gap * (opts.length - 1)) / opts.length;
+            for (int k = 0; k < opts.length; k++) {
+                float bx = x0 + k * (bw + gap);
+                L.add(new CardItem(g, k, opts[k], new RectF(bx, by, bx + bw, by + 0.85f * u)));
+            }
+            y[col] += 1.6f * u;
+        }
+        return L;
+    }
+    void drawCard(Canvas c, Paint cp) {
+        int W = c.getWidth(), H = c.getHeight();
+        float u = H / 10f;
+        RectF card = cardRect(W, H);
+        c.drawColor(0x88000000);
+        cp.setStyle(Paint.Style.FILL); cp.setAntiAlias(true);
+        cp.setColor(0xFAF6F7FA); c.drawRoundRect(card, 0.5f * u, 0.5f * u, cp);
+        cp.setTextAlign(Paint.Align.LEFT);
+        cp.setColor(0xFF1C2430); cp.setTextSize(0.55f * u);
+        c.drawText("Settings", card.left + 0.5f * u, card.top + 0.95f * u, cp);
+        cp.setColor(0xFF8A94A3); cp.setTextSize(0.36f * u);
+        c.drawText("MXT Superbike " + VERSION, card.left + 3.6f * u, card.top + 0.92f * u, cp);
+        RectF cl = closeRect(card, u);
+        cp.setColor(0xFFE3E7EF); c.drawRoundRect(cl, 0.3f * u, 0.3f * u, cp);
+        cp.setTextAlign(Paint.Align.CENTER); cp.setColor(0xFF1C2430); cp.setTextSize(0.5f * u);
+        c.drawText("X", cl.centerX(), cl.centerY() + 0.18f * u, cp);
+        for (CardItem it : cardItems(card, u)) {
+            if (it.v == 0) {
+                cp.setTextAlign(Paint.Align.LEFT); cp.setColor(0xFF55606B); cp.setTextSize(0.38f * u);
+                String lb = GL[it.g] + (it.g == 2 && filter == 1 ? "  (Sharp sets it)" : "");
+                c.drawText(lb, it.r.left, it.r.top - 0.16f * u, cp);
+            }
+            boolean sel = it.g < 6 && curVal(it.g) == it.v;
+            boolean dim = it.g == 2 && filter == 1;
+            cp.setColor(sel ? (dim ? 0xFF9DB7EE : 0xFF2F6FE4) : 0xFFE3E7EF);
+            c.drawRoundRect(it.r, 0.3f * u, 0.3f * u, cp);
+            cp.setTextAlign(Paint.Align.CENTER); cp.setColor(sel ? 0xFFFFFFFF : dim ? 0xFF9AA3AF : 0xFF1C2430);
+            cp.setTextSize(0.38f * u);
+            while (cp.measureText(it.text) > it.r.width() * 0.92f && cp.getTextSize() > 8) cp.setTextSize(cp.getTextSize() * 0.92f);
+            c.drawText(it.text, it.r.centerX(), it.r.centerY() + cp.getTextSize() * 0.35f, cp);
+        }
     }
 
     // ---- input mixer: several sources (touch, gamepad, steering) can hold the same game key ----
@@ -211,42 +268,35 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         return false;
     }
 
-    // ---- tilt steering (accelerometer): the phone is turned like a steering wheel ----
-    SensorManager sm;
-    Sensor accel;
-    boolean sensing;
-    final SensorEventListener sl = new SensorEventListener() {
-        @Override public void onSensorChanged(SensorEvent ev) {
-            float gx = ev.values[0], gy = ev.values[1];
-            int rot = getWindowManager().getDefaultDisplay().getRotation();
-            float sx, sy;                                        // the "up" vector in screen coordinates (x right, y up)
-            if (rot == Surface.ROTATION_90) { sx = -gy; sy = gx; } else if (rot == Surface.ROTATION_270) { sx = gy; sy = -gx; } else { sx = gx; sy = gy; }
-            float deg = (float) Math.toDegrees(Math.atan2(-sx, sy));     // + = turned clockwise = steer right
-            float a = Math.min(1f, Math.max(0f, (Math.abs(deg) - 5f) / (TFULL[tsens] - 5f)));
-            float v = deg < 0 ? -a : a;
-            tilt = tilt * 0.65f + v * 0.35f;
-        }
-        @Override public void onAccuracyChanged(Sensor s, int acc) { }
-    };
-    void sensorUpdate() {
-        boolean want = steer >= 1 && alive;
-        if (want == sensing) return;
-        if (sm == null) { sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE); accel = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER); }
-        if (sm == null || accel == null) { sensing = false; return; }
-        if (want) sm.registerListener(sl, accel, SensorManager.SENSOR_DELAY_GAME); else { sm.unregisterListener(sl); tilt = 0; }
-        sensing = want;
+    // ---- on-screen analog stick (steering only: left / right amount) ----
+    volatile float stickX, stickDX, stickDY;       // stickX = steering -1..1; DX/DY = knob offset (-1..1) for drawing
+    int stickPid = -1;
+    static float[] stickGeom(int W, int H) { float u = H / 10f; return new float[] { 3.3f * u, H - 1.65f * u, 1.5f * u }; }   // centre x, centre y, radius
+    boolean stickOn() { return racing && ctl == 1 && !(padPresent && !touchAlways); }
+    void stickUpdate(float x, float y) {
+        float[] g = stickGeom(sv.getWidth(), sv.getHeight());
+        float full = g[2] * 0.8f, dx = (x - g[0]) / full, dy = (y - g[1]) / full, m = (float) Math.sqrt(dx * dx + dy * dy);
+        if (m > 1f) { dx /= m; dy /= m; }
+        stickDX = dx; stickDY = dy;
+        float s = Math.abs(dx) < 0.10f ? 0f : (dx - Math.signum(dx) * 0.10f) / 0.90f;    // small dead zone
+        stickX = Math.max(-1f, Math.min(1f, s));
+        dirty = true;
     }
-    float steerAcc; boolean joySent; int lastJoyX = -1;
-    // once per game frame: tilt / stick -> either pulses of the left/right keys (duty = lean amount, works with the keyboard-only game) or the WinMM joystick axis
+    void drawStick(Canvas c, Paint pic) {
+        if (!stickOn()) return;
+        float[] g = stickGeom(c.getWidth(), c.getHeight());
+        float R = g[2], kr = R * 0.5f, kx = g[0] + stickDX * R * 0.5f, ky = g[1] + stickDY * R * 0.5f;
+        Bitmap base = art.get("joystick_base"), knob = art.get("joystick_knob");
+        pic.setAlpha((int) (170 * OPA[opac]));
+        if (base != null) c.drawBitmap(base, null, new RectF(g[0] - R, g[1] - R, g[0] + R, g[1] + R), pic);
+        pic.setAlpha((int) (235 * OPA[opac]));
+        if (knob != null) c.drawBitmap(knob, null, new RectF(kx - kr, ky - kr, kx + kr, ky + kr), pic);
+    }
+
+    float steerAcc;
+    // once per game frame: stick / pad stick -> pulses of the left/right keys (duty = amount; the game only reads the keyboard)
     void steerFrame() {
-        float s = Math.abs(padX) > 0.01f ? padX : (steer >= 1 ? tilt : 0f);
-        if (steer == 2) {
-            int jx = Math.round((s + 1f) * 32767.5f);
-            if (!joySent || jx != lastJoyX) { nativeJoy(true, jx, 32767, 0, 0); joySent = true; lastJoyX = jx; }
-            setSrc(0xcb, SRC_STEER, false); setSrc(0xcd, SRC_STEER, false);
-            return;
-        }
-        if (joySent) { nativeJoy(false, 32767, 32767, 0, 0); joySent = false; }
+        float s = Math.abs(padX) > 0.01f ? padX : (stickOn() ? stickX : 0f);
         float a = Math.abs(s);
         boolean pulse = false;
         if (a < 0.03f) steerAcc = 0f; else { steerAcc += a; if (steerAcc >= 1f) { steerAcc -= 1f; pulse = true; } }
@@ -274,8 +324,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         super.onCreate(b);
         prefs = getSharedPreferences("mxt", MODE_PRIVATE);
         filter = Math.max(0, Math.min(FN.length - 1, prefs.getInt("filter", 1))); res = Math.max(0, Math.min(RN.length - 1, prefs.getInt("res", 0)));
-        steer = Math.max(0, Math.min(SN.length - 1, prefs.getInt("steer", 0))); touchAlways = prefs.getBoolean("touch", false);
-        fpsIdx = Math.max(0, Math.min(FPN.length - 1, prefs.getInt("fps", 0))); tsens = Math.max(0, Math.min(TN.length - 1, prefs.getInt("tsens", 1)));
+        ctl = Math.max(0, Math.min(CN.length - 1, prefs.getInt("ctl", 0))); touchAlways = prefs.getBoolean("touch", false);
+        opac = Math.max(0, Math.min(ON.length - 1, prefs.getInt("opac", 2)));
+        fpsIdx = Math.max(0, Math.min(FPN.length - 1, prefs.getInt("fps", 0)));
         nativeFpsCap(FPV[fpsIdx]);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 28) {
@@ -285,6 +336,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
         for (String n : ART) { load(n + "_idle"); load(n + "_pressed"); }
         load("btn_view");
+        load("joystick_base"); load("joystick_knob");
         sv = new SurfaceView(this);
         sv.getHolder().addCallback(this);
         sv.setOnApplyWindowInsetsListener((v, ins) -> {
@@ -314,8 +366,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) goFullscreen(); }
 
-    @Override protected void onResume() { super.onResume(); tryStart(); sensing = false; sensorUpdate(); }
-    @Override protected void onPause() { super.onPause(); if (sensing && sm != null) { sm.unregisterListener(sl); sensing = false; tilt = 0; } }
+    @Override protected void onResume() { super.onResume(); tryStart(); }
 
     // ---- output scaling: the surface can be smaller than the screen (the system scales it up with its own bilinear filter) ----
     boolean useHw = true;
@@ -353,6 +404,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             int i = e.getActionIndex(); press(e.getPointerId(i), e.getX(i), e.getY(i));
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) {
             release(e.getPointerId(e.getActionIndex()));
+        } else if (a == MotionEvent.ACTION_MOVE) {
+            if (stickPid >= 0) { int ix = e.findPointerIndex(stickPid); if (ix >= 0) stickUpdate(e.getX(ix), e.getY(ix)); }
         } else if (a == MotionEvent.ACTION_CANCEL) {
             for (int k = owner.size() - 1; k >= 0; k--) release(owner.keyAt(k));
         }
@@ -361,12 +414,23 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     void press(int pid, float x, float y) {
         int W = sv.getWidth(), H = sv.getHeight();
+        if (cardOpen) {                                              // the quick card swallows every touch while it is open
+            float u = H / 10f; RectF card = cardRect(W, H);
+            owner.put(pid, -1);
+            if (!card.contains(x, y) || closeRect(card, u).contains(x, y)) { cardOpen = false; dirty = true; return; }
+            for (CardItem it : cardItems(card, u)) if (it.r.contains(x, y)) { applySetting(it.g, it.v); return; }
+            return;
+        }
         for (int i = BTNS.length - 1; i >= 0; i--) {
             if (vis(BTNS[i], racing) && rectOf(BTNS[i], W, H).contains(x, y)) {
                 owner.put(pid, i); down[i] = true; dirty = true;
-                if (BTNS[i].scan == -1) shareLog(); else if (BTNS[i].scan == -2) nativeProf(); else if (BTNS[i].scan <= -3) setting(BTNS[i].scan); else setSrc(BTNS[i].scan, SRC_TOUCH, true);
+                if (BTNS[i].scan == -9) { cardOpen = true; dirty = true; } else if (BTNS[i].scan >= 0) setSrc(BTNS[i].scan, SRC_TOUCH, true);
                 return;
             }
+        }
+        if (stickOn()) {
+            float[] g = stickGeom(W, H);
+            if (Math.hypot(x - g[0], y - g[1]) <= g[2] * 1.15f) { stickPid = pid; owner.put(pid, -3); stickUpdate(x, y); return; }
         }
         owner.put(pid, -1);
         if (!racing) mouseTap(x, y);
@@ -374,6 +438,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     void release(int pid) {
         int i = owner.get(pid, -2); owner.delete(pid);
+        if (pid == stickPid) { stickPid = -1; stickX = 0; stickDX = 0; stickDY = 0; dirty = true; }
         if (i >= 0) { down[i] = false; dirty = true; if (BTNS[i].scan >= 0) setSrc(BTNS[i].scan, SRC_TOUCH, false); }
     }
 
@@ -381,7 +446,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     void shareLog() {
         try {
             StringBuilder sb = new StringBuilder();
-            sb.append("Manx TT ").append(VERSION).append(" | ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            sb.append("MXT Superbike ").append(VERSION).append(" | ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
               .append(" | Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
             if (msg != null && !msg.isEmpty()) sb.append("app message: ").append(msg).append('\n');
             String st = started ? nativeStopped() : null;
@@ -398,7 +463,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             } else sb.append("(no mxt_log.txt yet)\n");
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_SUBJECT, "Manx TT log " + VERSION);
+            i.putExtra(Intent.EXTRA_SUBJECT, "MXT Superbike log " + VERSION);
             i.putExtra(Intent.EXTRA_TEXT, sb.toString());
             startActivity(Intent.createChooser(i, "Share log"));
         } catch (Exception ex) { msg = "log share failed: " + ex; dirty = true; }
@@ -422,6 +487,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // ---- drawing ----
     void drawButtons(Canvas c, Paint fill, Paint line, Paint txt, Paint pic, boolean race) {
         int W = c.getWidth(), H = c.getHeight();
+        float oa = OPA[opac];
+        line.setAlpha((int) (0x99 * oa)); txt.setAlpha((int) (0x99 * oa));
         for (int i = 0; i < BTNS.length; i++) {
             Btn b = BTNS[i];
             if (!vis(b, race)) continue;
@@ -429,10 +496,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (b.shape == 6) {
                 Bitmap bm = art.get(b.art + (down[i] ? "_pressed" : "_idle"));
                 if (bm == null) bm = art.get(b.art);
-                if (bm != null) { pic.setAlpha(down[i] && !art.containsKey(b.art + "_pressed") ? 110 : 215); c.drawBitmap(bm, null, r, pic); }
+                if (bm != null) { pic.setAlpha((int) ((down[i] && !art.containsKey(b.art + "_pressed") ? 110 : 215) * oa)); c.drawBitmap(bm, null, r, pic); }
                 continue;
             }
-            fill.setColor(down[i] ? 0x66FFFFFF : 0x22000000);
+            fill.setColor(down[i] ? 0x66FFFFFF : 0x22000000); fill.setAlpha((int) ((down[i] ? 0x66 : 0x22) * oa));
             float rad = r.width() * 0.12f;
             c.drawRoundRect(r, rad, rad, fill); c.drawRoundRect(r, rad, rad, line);
             if (b.shape == 0) {
@@ -460,6 +527,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         Paint fill = new Paint(); fill.setStyle(Paint.Style.FILL);
         Paint line = new Paint(); line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(4); line.setColor(0x99FFFFFF); line.setAntiAlias(true);
         Paint txt = new Paint(); txt.setColor(0x99FFFFFF); txt.setTextAlign(Paint.Align.CENTER); txt.setAntiAlias(true);
+        Paint cardP = new Paint();
         long last = -1, lastSteer = -1, lastTick = 0; 
         while (alive) {
             try { Thread.sleep(8); } catch (InterruptedException x) { return; }
@@ -514,12 +582,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 }
             }
             drawButtons(c, fill, line, txt, pic, r);
+            drawStick(c, pic);
             if (padPresent && !r) {                                   // pad cursor
                 float px0 = cx0 + curX * cw / vw, py0 = curY * c.getHeight() / vh, q = c.getHeight() * 0.03f;
                 c.drawLine(px0 - q, py0, px0 + q, py0, line); c.drawLine(px0, py0 - q, px0, py0 + q, line);
             }
             String t = stop != null ? "Stopped: " + stop : msg;
             if (!t.isEmpty()) c.drawText(t, 20, 60, tp);
+            if (cardOpen) drawCard(c, cardP);
             if (hw) sf.unlockCanvasAndPost(c); else h.unlockCanvasAndPost(c);
         }
     }
