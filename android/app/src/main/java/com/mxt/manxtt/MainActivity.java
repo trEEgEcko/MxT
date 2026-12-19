@@ -16,12 +16,15 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.SparseIntArray;
 import android.view.DisplayCutout;
@@ -35,7 +38,9 @@ import android.view.View;
 import android.view.WindowManager;
 import java.io.File;
 import java.io.InputStream;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
@@ -56,7 +61,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v60";
+    static final String VERSION = "v61";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -98,7 +103,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         return visible(b, race);
     }
 
-    // ---- settings (saved); opened from the SET button as a quick card ----
+    // ---- settings (saved); opened from the SET button as a quick card with four tabs ----
     static final String[] FN = { "Nearest", "Sharp", "Bilinear", "Trilinear" };
     static final String[] RN = { "Native", "720p", "480p" };
     static final String[] FPN = { "Off", "60", "45", "30" };
@@ -107,29 +112,109 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String[] TU = { "Auto", "Always" };
     static final String[] ON = { "Low", "Medium", "High" };
     static final float[] OPA = { 0.45f, 0.75f, 1.0f };
+    static final String[] OFFON = { "Off", "On" };
+    static final String[] FOLD = { "Choose folder", "Next track" };
     static final String[] TOOLS = { "Share log", "Profile 12 s" };
-    static final String[][] CG = { FPN, FN, RN, CN, TU, ON, TOOLS };
-    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Steering (touch)", "Touch controls with a pad", "Control opacity", "Tools" };
-    static final int[] COLUMN = { 0, 0, 0, 1, 1, 1, 1 };
-    volatile int filter = 1, res = 0, fpsIdx = 0, ctl = 0, opac = 2;
-    volatile boolean touchAlways = false, cardOpen = false;
+    static final String[] TABS = { "Video", "Controls", "Music", "Tools" };
+    // group index:            0     1      2     3      4     5     6      7      8     9
+    static final String[][] CG = { FPN, FN, RN, ON, CN, TU, OFFON, ON, FOLD, TOOLS };
+    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Control opacity", "Steering (touch)", "Touch controls with a pad", "Background music (races only)", "Music volume", "Music folder", "Tools" };
+    static final int[] COLUMN = { 0, 0, 1, 1, 0, 0, 0, 0, 1, 0 };
+    static final int[] GTAB = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 3 };
+    volatile int filter = 1, res = 0, fpsIdx = 0, ctl = 0, opac = 2, cardTab = 0, musicVol = 1;
+    volatile boolean touchAlways = false, cardOpen = false, musicOn = false;
+    String musicDir = "";
     SharedPreferences prefs;
     String labelOf(Btn b) { return b.label; }
 
     int curVal(int g) {
-        switch (g) { case 0: return fpsIdx; case 1: return filter; case 2: return res; case 3: return ctl; case 4: return touchAlways ? 1 : 0; case 5: return opac; default: return -1; }
+        switch (g) { case 0: return fpsIdx; case 1: return filter; case 2: return res; case 3: return opac; case 4: return ctl; case 5: return touchAlways ? 1 : 0; case 6: return musicOn ? 1 : 0; case 7: return musicVol; default: return -1; }
     }
     void applySetting(int g, int v) {
+        if (g == 100) { cardTab = v; if (v == 2 && mp == null) musicScan(); dirty = true; return; }
         if (g == 0) { fpsIdx = v; nativeFpsCap(FPV[v]); }
         else if (g == 1) filter = v;
         else if (g == 2) res = v;
-        else if (g == 3) { ctl = v; stickX = 0; stickDX = 0; stickDY = 0; }
-        else if (g == 4) touchAlways = v == 1;
-        else if (g == 5) opac = v;
-        else if (g == 6) { cardOpen = false; if (v == 0) shareLog(); else nativeProf(); }
-        prefs.edit().putInt("filter", filter).putInt("res", res).putInt("fps", fpsIdx).putInt("ctl", ctl).putInt("opac", opac).putBoolean("touch", touchAlways).apply();
+        else if (g == 3) opac = v;
+        else if (g == 4) { ctl = v; stickX = 0; stickDX = 0; stickDY = 0; }
+        else if (g == 5) touchAlways = v == 1;
+        else if (g == 6) { musicOn = v == 1; hd.post(this::musicUpdate); }
+        else if (g == 7) { musicVol = v; hd.post(this::musicVolume); }
+        else if (g == 8) { if (v == 0) pickMusicFolder(); else hd.post(this::musicNext); }
+        else if (g == 9) { cardOpen = false; if (v == 0) shareLog(); else nativeProf(); }
+        prefs.edit().putInt("filter", filter).putInt("res", res).putInt("fps", fpsIdx).putInt("ctl", ctl).putInt("opac", opac).putBoolean("touch", touchAlways)
+                .putBoolean("music", musicOn).putInt("mvol", musicVol).putString("mdir", musicDir).apply();
         hd.post(this::applyDisplay);
         dirty = true;
+    }
+
+    // ---- background music: plays only while a race is running; the folder is chosen in the card ----
+    static final float[] MV = { 0.25f, 0.5f, 0.85f };
+    final ArrayList<File> tracks = new ArrayList<>();
+    int trackIdx = -1, musicErr = 0;
+    MediaPlayer mp;
+    boolean wantPlay, foreground;
+    File musicFolder() { return new File(musicDir.isEmpty() ? DIR + "music" : musicDir); }
+    void musicScan() {
+        tracks.clear(); trackIdx = -1; musicErr = 0;
+        File[] fs = musicFolder().listFiles();
+        if (fs != null) for (File f : fs) {
+            String n = f.getName().toLowerCase();
+            if (f.isFile() && (n.endsWith(".mp3") || n.endsWith(".m4a") || n.endsWith(".ogg") || n.endsWith(".wav") || n.endsWith(".flac") || n.endsWith(".aac"))) tracks.add(f);
+        }
+        Collections.sort(tracks, (x, y) -> x.getName().compareToIgnoreCase(y.getName()));
+        Collections.shuffle(tracks);
+    }
+    String musicStatus() { return tracks.size() + (tracks.size() == 1 ? " track" : " tracks") + " in " + musicFolder().getPath().replace(Environment.getExternalStorageDirectory().getPath(), ""); }
+    void releaseMusic() { if (mp != null) { try { mp.release(); } catch (Exception ex) { } mp = null; } }
+    void musicUpdate() {                       // UI thread: start / pause by setting, race state and app visibility
+        if (musicOn && racing && foreground && tracks.isEmpty()) musicScan();     // e.g. the storage permission was granted after the first scan
+        boolean want = musicOn && racing && foreground && !tracks.isEmpty();
+        if (want == wantPlay && (!want || mp != null)) return;
+        wantPlay = want;
+        if (want) { if (mp == null) playNext(); else { try { mp.start(); } catch (Exception ex) { playNext(); } } }
+        else if (mp != null) { try { if (mp.isPlaying()) mp.pause(); } catch (Exception ex) { releaseMusic(); } }
+    }
+    void musicVolume() { if (mp != null) { try { mp.setVolume(MV[musicVol], MV[musicVol]); } catch (Exception ex) { } } }
+    void musicNext() { if (musicOn && racing && foreground && !tracks.isEmpty()) { wantPlay = true; playNext(); } }
+    void playNext() {
+        releaseMusic();
+        if (tracks.isEmpty() || musicErr > tracks.size()) return;
+        trackIdx = (trackIdx + 1) % tracks.size();
+        try {
+            final MediaPlayer m = new MediaPlayer();
+            mp = m;
+            m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            m.setDataSource(tracks.get(trackIdx).getAbsolutePath());
+            m.setVolume(MV[musicVol], MV[musicVol]);
+            m.setOnPreparedListener(x -> { musicErr = 0; if (wantPlay && mp == x) x.start(); });
+            m.setOnCompletionListener(x -> hd.post(() -> { if (mp == x) { if (wantPlay) playNext(); else releaseMusic(); } }));
+            m.setOnErrorListener((x, what, extra) -> { musicErr++; hd.post(() -> { if (mp == x) { if (wantPlay) playNext(); else releaseMusic(); } }); return true; });
+            m.prepareAsync();
+        } catch (Exception ex) { musicErr++; releaseMusic(); if (wantPlay && musicErr <= tracks.size()) hd.post(this::playNext); }
+    }
+    void pickMusicFolder() {
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 7); }
+        catch (Exception ex) { msg = "No folder picker here. Put songs in " + DIR + "music"; dirty = true; }
+    }
+    static String treeToPath(Uri tree) {
+        try {
+            String id = DocumentsContract.getTreeDocumentId(tree);          // e.g. "primary:Music/Race"
+            int c = id.indexOf(':');
+            if (c < 0) return null;
+            String vol = id.substring(0, c), rest = id.substring(c + 1);
+            String base = vol.equals("primary") ? Environment.getExternalStorageDirectory().getAbsolutePath() : "/storage/" + vol;
+            return rest.isEmpty() ? base : base + "/" + rest;
+        } catch (Exception ex) { return null; }
+    }
+    @Override protected void onActivityResult(int req, int resCode, Intent data) {
+        super.onActivityResult(req, resCode, data);
+        if (req != 7 || resCode != RESULT_OK || data == null || data.getData() == null) return;
+        String path = treeToPath(data.getData());
+        if (path == null) { msg = "Could not use that folder"; dirty = true; return; }
+        musicDir = path;
+        prefs.edit().putString("mdir", path).apply();
+        releaseMusic(); wantPlay = false; musicScan(); musicUpdate(); dirty = true;
     }
 
     // ---- the quick card (all drawn on the game canvas; units u = screen height / 10) ----
@@ -138,15 +223,21 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         CardItem(int g, int v, String text, RectF r) { this.g = g; this.v = v; this.text = text; this.r = r; }
     }
     static RectF cardRect(int W, int H) {
-        float u = H / 10f, cw = Math.min(W * 0.94f, 19f * u), ch = Math.min(H * 0.96f, 8.1f * u);
+        float u = H / 10f, cw = Math.min(W * 0.94f, 19f * u), ch = Math.min(H * 0.96f, 6.9f * u);
         return new RectF((W - cw) / 2f, (H - ch) / 2f, (W + cw) / 2f, (H + ch) / 2f);
     }
     static RectF closeRect(RectF card, float u) { return new RectF(card.right - 1.4f * u, card.top + 0.25f * u, card.right - 0.35f * u, card.top + 1.05f * u); }
-    static ArrayList<CardItem> cardItems(RectF card, float u) {
+    ArrayList<CardItem> cardItems(RectF card, float u) {
         ArrayList<CardItem> L = new ArrayList<>();
         float pad = 0.5f * u, colW = (card.width() - 3f * pad) / 2f;
-        float[] y = { card.top + 1.35f * u, card.top + 1.35f * u };
+        float tw = (card.width() - 2f * pad - 0.12f * u * (TABS.length - 1)) / TABS.length;
+        for (int t = 0; t < TABS.length; t++) {
+            float tx = card.left + pad + t * (tw + 0.12f * u);
+            L.add(new CardItem(100, t, TABS[t], new RectF(tx, card.top + 1.25f * u, tx + tw, card.top + 2.05f * u)));
+        }
+        float[] y = { card.top + 2.45f * u, card.top + 2.45f * u };
         for (int g = 0; g < CG.length; g++) {
+            if (GTAB[g] != cardTab) continue;
             int col = COLUMN[g];
             float x0 = card.left + pad + col * (colW + pad), by = y[col] + 0.5f * u, gap = 0.12f * u;
             String[] opts = CG[g];
@@ -155,7 +246,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 float bx = x0 + k * (bw + gap);
                 L.add(new CardItem(g, k, opts[k], new RectF(bx, by, bx + bw, by + 0.85f * u)));
             }
-            y[col] += 1.6f * u;
+            y[col] += 1.7f * u;
         }
         return L;
     }
@@ -176,12 +267,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         cp.setTextAlign(Paint.Align.CENTER); cp.setColor(0xFF1C2430); cp.setTextSize(0.5f * u);
         c.drawText("X", cl.centerX(), cl.centerY() + 0.18f * u, cp);
         for (CardItem it : cardItems(card, u)) {
-            if (it.v == 0) {
+            boolean tab = it.g == 100;
+            if (!tab && it.v == 0) {
                 cp.setTextAlign(Paint.Align.LEFT); cp.setColor(0xFF55606B); cp.setTextSize(0.38f * u);
                 String lb = GL[it.g] + (it.g == 2 && filter == 1 ? "  (Sharp sets it)" : "");
                 c.drawText(lb, it.r.left, it.r.top - 0.16f * u, cp);
+                if (it.g == 8) {                                                   // status line under the folder buttons
+                    cp.setColor(0xFF8A94A3); cp.setTextSize(0.32f * u);
+                    String st = musicStatus();
+                    while (cp.measureText(st) > card.right - it.r.left - 0.5f * u && st.length() > 8) st = "..." + st.substring(4);
+                    c.drawText(st, it.r.left, it.r.bottom + 0.5f * u, cp);
+                }
             }
-            boolean sel = it.g < 6 && curVal(it.g) == it.v;
+            boolean sel = tab ? cardTab == it.v : (it.g < 8 && curVal(it.g) == it.v);
             boolean dim = it.g == 2 && filter == 1;
             cp.setColor(sel ? (dim ? 0xFF9DB7EE : 0xFF2F6FE4) : 0xFFE3E7EF);
             c.drawRoundRect(it.r, 0.3f * u, 0.3f * u, cp);
@@ -326,6 +424,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         filter = Math.max(0, Math.min(FN.length - 1, prefs.getInt("filter", 1))); res = Math.max(0, Math.min(RN.length - 1, prefs.getInt("res", 0)));
         ctl = Math.max(0, Math.min(CN.length - 1, prefs.getInt("ctl", 0))); touchAlways = prefs.getBoolean("touch", false);
         opac = Math.max(0, Math.min(ON.length - 1, prefs.getInt("opac", 2)));
+        musicOn = prefs.getBoolean("music", false); musicVol = Math.max(0, Math.min(ON.length - 1, prefs.getInt("mvol", 1))); musicDir = prefs.getString("mdir", "");
+        musicScan();
         fpsIdx = Math.max(0, Math.min(FPN.length - 1, prefs.getInt("fps", 0)));
         nativeFpsCap(FPV[fpsIdx]);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -366,7 +466,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) goFullscreen(); }
 
-    @Override protected void onResume() { super.onResume(); tryStart(); }
+    @Override protected void onResume() { super.onResume(); tryStart(); foreground = true; musicUpdate(); }
+    @Override protected void onPause() { super.onPause(); foreground = false; musicUpdate(); }
 
     // ---- output scaling: the surface can be smaller than the screen (the system scales it up with its own bilinear filter) ----
     boolean useHw = true;
@@ -535,7 +636,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             String stop = started ? nativeStopped() : null;
             if (stop != null && stop.startsWith("ExitProcess")) { hd.post(this::finish); return; }   // the game quit by itself
             boolean r = started && nativeRacing();
-            if (r != racing) { racing = r; dirty = true; }
+            if (r != racing) { racing = r; dirty = true; hd.post(this::musicUpdate); }
             long n = started ? nativeFrame(px) : 0;
             long nowMs = System.currentTimeMillis();
             if (nowMs - lastPadScan > 1000) { lastPadScan = nowMs; boolean pp = scanPad() || padEvt; padEvt = false; if (pp != padPresent) { padPresent = pp; dirty = true; } }
@@ -597,5 +698,5 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override public void surfaceCreated(SurfaceHolder h) { surfaceOk = true; dirty = true; }
     @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { dirty = true; }
     @Override public void surfaceDestroyed(SurfaceHolder h) { surfaceOk = false; }
-    @Override protected void onDestroy() { alive = false; super.onDestroy(); }
+    @Override protected void onDestroy() { alive = false; releaseMusic(); super.onDestroy(); }
 }
