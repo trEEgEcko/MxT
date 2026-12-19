@@ -54,6 +54,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native boolean nativeRacing();
     native void nativeProf();
     native void nativeFpsCap(int fps);
+    native void nativeStop();
     native void nativeJoy(boolean on, int x, int y, int z, int buttons);
 
     // Game folder on the phone (the user's own files, never in the APK).
@@ -61,7 +62,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v61";
+    static final String VERSION = "v62";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -75,20 +76,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
     // ax: 0 = offset from left edge, 1 = from right edge.  ay: 0 = from top, 1 = from bottom.  (offset to the near edge)
     static final Btn[] BTNS = {
-        // menus: just ESC and ENTER (everything else is the mouse)
-        new Btn("ESC",   null, 1, 0, 0.32f, 0.30f, 1.50f, 1.00f, 0x01, 0, 2),
-        new Btn("ENTER", null, 1, 0, 0.32f, 1.55f, 1.50f, 1.00f, 0x1c, 0, 2),
-        new Btn("SET",   null, 0, 0, 0.20f, 5.80f, 1.30f, 0.80f, -9,   0, 0),   // opens the quick settings card (scan -9), menus and race
+        // top-right stack (menus and race): settings icon, Esc, Enter - positions measured from the user's mockup
+        new Btn("", "btn_menu",    1, 0, 0.26f, 0.19f, 0.95f, 0.94f, -9,   6, 0),
+        new Btn("", "btn_esc",     1, 0, 0.25f, 1.18f, 0.96f, 1.00f, 0x01, 6, 0),
+        new Btn("", "btn_enter",   1, 0, 0.26f, 2.20f, 0.95f, 1.01f, 0x1c, 6, 0),
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
-        new Btn("", null,          0, 1, 1.85f, 3.30f, 1.16f, 1.16f, 0xc8, 2, 1),   // gear up (Up arrow key; manual transmission)
-        new Btn("", null,          0, 1, 3.43f, 3.30f, 1.16f, 1.16f, 0xd0, 3, 1),   // gear down (Down arrow key)
+        new Btn("", "btn_cam",     0, 1, 0.35f, 3.19f, 1.25f, 0.97f, 0x2e, 6, 1),   // change view (C), left of the gear buttons
+        new Btn("", "btn_up",      0, 1, 1.95f, 3.13f, 1.06f, 1.05f, 0xc8, 6, 1),   // gear up (Up arrow key; manual transmission)
+        new Btn("", "btn_down",    0, 1, 3.12f, 3.14f, 1.04f, 1.05f, 0xd0, 6, 1),   // gear down (Down arrow key)
         new Btn("", "pedal_brake", 1, 1, 2.90f, 0.40f, 3.30f, 2.31f, 0x2c, 6, 1),   // brake pedal (left) = key Z
         new Btn("", "pedal_gas",   1, 1, 0.40f, 0.40f, 2.10f, 5.00f, 0x2d, 6, 1),   // gas pedal (far right) = key X
-        new Btn("", "btn_view",    1, 0, 0.40f, 0.40f, 1.50f, 1.20f, 0x2e, 6, 1),   // change view (C)
-        new Btn("ENTER", null,     1, 0, 0.40f, 1.90f, 1.50f, 1.00f, 0x1c, 0, 1),   // start = Enter
-        new Btn("ESC",   null,     1, 0, 0.40f, 3.10f, 1.50f, 1.00f, 0x01, 0, 1),   // coin = Esc (pause / back)
     };
     static final String[] ART = { "btn_left", "btn_right", "pedal_brake", "pedal_gas", "btn_start", "btn_coin" };
     final HashMap<String, Bitmap> art = new HashMap<>();
@@ -115,13 +114,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String[] OFFON = { "Off", "On" };
     static final String[] FOLD = { "Choose folder", "Next track" };
     static final String[] TOOLS = { "Share log", "Profile 12 s" };
+    static final String[] NONE = {};
     static final String[] TABS = { "Video", "Controls", "Music", "Tools" };
     // group index:            0     1      2     3      4     5     6      7      8     9
-    static final String[][] CG = { FPN, FN, RN, ON, CN, TU, OFFON, ON, FOLD, TOOLS };
-    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Control opacity", "Steering (touch)", "Touch controls with a pad", "Background music (races only)", "Music volume", "Music folder", "Tools" };
-    static final int[] COLUMN = { 0, 0, 1, 1, 0, 0, 0, 0, 1, 0 };
-    static final int[] GTAB = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 3 };
-    volatile int filter = 1, res = 0, fpsIdx = 0, ctl = 0, opac = 2, cardTab = 0, musicVol = 1;
+    static final String[][] CG = { FPN, FN, RN, ON, CN, TU, OFFON, ON, FOLD, TOOLS, NONE };
+    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Control opacity", "Steering (touch)", "Touch controls with a pad", "Background music (races only)", "Music volume", "Music folder", "Tools", "Analog sensitivity" };
+    static final int[] COLUMN = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    static final int[] GTAB = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 1 };
+    volatile int filter = 1, res = 0, fpsIdx = 0, ctl = 0, opac = 2, cardTab = 0, musicVol = 1, sens = 33;   // sens 0..100 -> steering gain 0.5x .. 2.0x (33 = 1.0x)
+    int sliderPid = -1;
+    float sensGain() { return 0.5f + 1.5f * sens / 100f; }
     volatile boolean touchAlways = false, cardOpen = false, musicOn = false;
     String musicDir = "";
     SharedPreferences prefs;
@@ -129,6 +131,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     int curVal(int g) {
         switch (g) { case 0: return fpsIdx; case 1: return filter; case 2: return res; case 3: return opac; case 4: return ctl; case 5: return touchAlways ? 1 : 0; case 6: return musicOn ? 1 : 0; case 7: return musicVol; default: return -1; }
+    }
+    void sliderSet(float x) {
+        int H = sv.getHeight(); float u = H / 10f;
+        for (CardItem it : cardItems(cardRect(sv.getWidth(), H), u)) if (it.g == 101) {
+            float tl = it.r.left + 0.4f * u, tr = it.r.right - 0.4f * u;
+            sens = Math.max(0, Math.min(100, Math.round((x - tl) / (tr - tl) * 100f)));
+            dirty = true;
+        }
     }
     void applySetting(int g, int v) {
         if (g == 100) { cardTab = v; if (v == 2 && mp == null) musicScan(); dirty = true; return; }
@@ -143,7 +153,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         else if (g == 8) { if (v == 0) pickMusicFolder(); else hd.post(this::musicNext); }
         else if (g == 9) { cardOpen = false; if (v == 0) shareLog(); else nativeProf(); }
         prefs.edit().putInt("filter", filter).putInt("res", res).putInt("fps", fpsIdx).putInt("ctl", ctl).putInt("opac", opac).putBoolean("touch", touchAlways)
-                .putBoolean("music", musicOn).putInt("mvol", musicVol).putString("mdir", musicDir).apply();
+                .putBoolean("music", musicOn).putInt("mvol", musicVol).putInt("sens", sens).putString("mdir", musicDir).apply();
         hd.post(this::applyDisplay);
         dirty = true;
     }
@@ -223,7 +233,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         CardItem(int g, int v, String text, RectF r) { this.g = g; this.v = v; this.text = text; this.r = r; }
     }
     static RectF cardRect(int W, int H) {
-        float u = H / 10f, cw = Math.min(W * 0.94f, 19f * u), ch = Math.min(H * 0.96f, 6.9f * u);
+        float u = H / 10f, cw = Math.min(W * 0.94f, 10.7f * u), ch = Math.min(H * 0.96f, 9.3f * u);
         return new RectF((W - cw) / 2f, (H - ch) / 2f, (W + cw) / 2f, (H + ch) / 2f);
     }
     static RectF closeRect(RectF card, float u) { return new RectF(card.right - 1.4f * u, card.top + 0.25f * u, card.right - 0.35f * u, card.top + 1.05f * u); }
@@ -235,18 +245,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             float tx = card.left + pad + t * (tw + 0.12f * u);
             L.add(new CardItem(100, t, TABS[t], new RectF(tx, card.top + 1.25f * u, tx + tw, card.top + 2.05f * u)));
         }
-        float[] y = { card.top + 2.45f * u, card.top + 2.45f * u };
+        float[] y = { card.top + 2.3f * u, card.top + 2.3f * u };
         for (int g = 0; g < CG.length; g++) {
             if (GTAB[g] != cardTab) continue;
             int col = COLUMN[g];
             float x0 = card.left + pad + col * (colW + pad), by = y[col] + 0.5f * u, gap = 0.12f * u;
             String[] opts = CG[g];
-            float bw = (colW - gap * (opts.length - 1)) / opts.length;
+            if (g == 10) L.add(new CardItem(101, 0, "", new RectF(x0, by, x0 + colW, by + 0.85f * u)));        // slider
+            float bw = opts.length == 0 ? 0 : (colW - gap * (opts.length - 1)) / opts.length;
             for (int k = 0; k < opts.length; k++) {
                 float bx = x0 + k * (bw + gap);
                 L.add(new CardItem(g, k, opts[k], new RectF(bx, by, bx + bw, by + 0.85f * u)));
             }
-            y[col] += 1.7f * u;
+            y[col] += (g == 8 ? 2.05f : 1.55f) * u;
         }
         return L;
     }
@@ -268,6 +279,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         c.drawText("X", cl.centerX(), cl.centerY() + 0.18f * u, cp);
         for (CardItem it : cardItems(card, u)) {
             boolean tab = it.g == 100;
+            if (it.g == 101) {                                                       // analog sensitivity slider
+                cp.setTextAlign(Paint.Align.LEFT); cp.setColor(0xFF55606B); cp.setTextSize(0.38f * u);
+                c.drawText(GL[10] + "  " + String.format(java.util.Locale.US, "%.1fx", sensGain()), it.r.left, it.r.top - 0.16f * u, cp);
+                float tl = it.r.left + 0.4f * u, tr2 = it.r.right - 0.4f * u, cy = it.r.centerY(), kx = tl + (tr2 - tl) * sens / 100f, th = 0.07f * u;
+                cp.setColor(0xFFD5DAE3); c.drawRoundRect(new RectF(tl, cy - th, tr2, cy + th), th, th, cp);
+                cp.setColor(0xFF2F6FE4); c.drawRoundRect(new RectF(tl, cy - th, kx, cy + th), th, th, cp);
+                cp.setColor(0xFFFFFFFF); c.drawRoundRect(new RectF(kx - 0.4f * u, cy - 0.4f * u, kx + 0.4f * u, cy + 0.4f * u), 0.4f * u, 0.4f * u, cp);
+                cp.setColor(0xFF2F6FE4); c.drawRoundRect(new RectF(kx - 0.3f * u, cy - 0.3f * u, kx + 0.3f * u, cy + 0.3f * u), 0.3f * u, 0.3f * u, cp);
+                continue;
+            }
             if (!tab && it.v == 0) {
                 cp.setTextAlign(Paint.Align.LEFT); cp.setColor(0xFF55606B); cp.setTextSize(0.38f * u);
                 String lb = GL[it.g] + (it.g == 2 && filter == 1 ? "  (Sharp sets it)" : "");
@@ -394,7 +415,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     float steerAcc;
     // once per game frame: stick / pad stick -> pulses of the left/right keys (duty = amount; the game only reads the keyboard)
     void steerFrame() {
-        float s = Math.abs(padX) > 0.01f ? padX : (stickOn() ? stickX : 0f);
+        float s = Math.abs(padX) > 0.01f ? padX : (stickOn() ? Math.max(-1f, Math.min(1f, stickX * sensGain())) : 0f);
         float a = Math.abs(s);
         boolean pulse = false;
         if (a < 0.03f) steerAcc = 0f; else { steerAcc += a; if (steerAcc >= 1f) { steerAcc -= 1f; pulse = true; } }
@@ -424,6 +445,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         filter = Math.max(0, Math.min(FN.length - 1, prefs.getInt("filter", 1))); res = Math.max(0, Math.min(RN.length - 1, prefs.getInt("res", 0)));
         ctl = Math.max(0, Math.min(CN.length - 1, prefs.getInt("ctl", 0))); touchAlways = prefs.getBoolean("touch", false);
         opac = Math.max(0, Math.min(ON.length - 1, prefs.getInt("opac", 2)));
+        sens = Math.max(0, Math.min(100, prefs.getInt("sens", 33)));
         musicOn = prefs.getBoolean("music", false); musicVol = Math.max(0, Math.min(ON.length - 1, prefs.getInt("mvol", 1))); musicDir = prefs.getString("mdir", "");
         musicScan();
         fpsIdx = Math.max(0, Math.min(FPN.length - 1, prefs.getInt("fps", 0)));
@@ -436,6 +458,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
         for (String n : ART) { load(n + "_idle"); load(n + "_pressed"); }
         load("btn_view");
+        for (String n : new String[] { "btn_cam", "btn_up", "btn_down", "btn_enter", "btn_esc", "btn_menu" }) { load(n + "_idle"); load(n + "_pressed"); }
         load("joystick_base"); load("joystick_knob");
         sv = new SurfaceView(this);
         sv.getHolder().addCallback(this);
@@ -494,8 +517,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (!new File(EXE).exists()) for (String w : WIDE) if (new File(DIR + w).exists()) { exe = DIR + w; break; }   // stock exe first: the wide patches are applied in memory
         if (!new File(exe).exists()) { msg = "Not found: " + exe; return; }
         int rc = nativeStart(exe);
+        if (rc == -1 && nativeStopped() == null) rc = 0;       // the game of this process is still running (only the activity was re-created): re-attach to it
         started = rc == 0;
-        msg = started ? "" : "start failed rc=" + rc;
+        msg = started ? "" : rc == -1 ? "The game already ended in this process. Swipe the app away and open it again." : "start failed rc=" + rc;
     }
 
     // ---- touch: buttons = keys (multi-touch ok), anywhere else = mouse click at that spot ----
@@ -507,6 +531,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             release(e.getPointerId(e.getActionIndex()));
         } else if (a == MotionEvent.ACTION_MOVE) {
             if (stickPid >= 0) { int ix = e.findPointerIndex(stickPid); if (ix >= 0) stickUpdate(e.getX(ix), e.getY(ix)); }
+            if (sliderPid >= 0) { int ix = e.findPointerIndex(sliderPid); if (ix >= 0) sliderSet(e.getX(ix)); }
         } else if (a == MotionEvent.ACTION_CANCEL) {
             for (int k = owner.size() - 1; k >= 0; k--) release(owner.keyAt(k));
         }
@@ -519,7 +544,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             float u = H / 10f; RectF card = cardRect(W, H);
             owner.put(pid, -1);
             if (!card.contains(x, y) || closeRect(card, u).contains(x, y)) { cardOpen = false; dirty = true; return; }
-            for (CardItem it : cardItems(card, u)) if (it.r.contains(x, y)) { applySetting(it.g, it.v); return; }
+            for (CardItem it : cardItems(card, u)) {
+                if (it.g == 101 && new RectF(it.r.left, it.r.top - 0.3f * u, it.r.right, it.r.bottom + 0.2f * u).contains(x, y)) { sliderPid = pid; sliderSet(x); return; }
+                if (it.g != 101 && it.r.contains(x, y)) { applySetting(it.g, it.v); return; }
+            }
             return;
         }
         for (int i = BTNS.length - 1; i >= 0; i--) {
@@ -539,6 +567,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     void release(int pid) {
         int i = owner.get(pid, -2); owner.delete(pid);
+        if (pid == sliderPid) { sliderPid = -1; prefs.edit().putInt("sens", sens).apply(); }
         if (pid == stickPid) { stickPid = -1; stickX = 0; stickDX = 0; stickDY = 0; dirty = true; }
         if (i >= 0) { down[i] = false; dirty = true; if (BTNS[i].scan >= 0) setSrc(BTNS[i].scan, SRC_TOUCH, false); }
     }
@@ -698,5 +727,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override public void surfaceCreated(SurfaceHolder h) { surfaceOk = true; dirty = true; }
     @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { dirty = true; }
     @Override public void surfaceDestroyed(SurfaceHolder h) { surfaceOk = false; }
-    @Override protected void onDestroy() { alive = false; releaseMusic(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        alive = false; releaseMusic();
+        if (isFinishing() && started) {      // the game loader maps at fixed addresses (one game per process): end the process so the next launch starts clean
+            nativeStop();
+            try { for (int k = 0; k < 15 && nativeStopped() == null; k++) Thread.sleep(60); } catch (Exception ex) { }
+            super.onDestroy();
+            android.os.Process.killProcess(android.os.Process.myPid());
+            return;
+        }
+        super.onDestroy();
+    }
 }

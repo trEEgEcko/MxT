@@ -92,3 +92,7 @@ JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeJoy(JNIEnv *env, j
 JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeFpsCap(JNIEnv *env, jobject o, jint fps) {
     mxt_host_fps_cap(fps);
 }
+
+JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeStop(JNIEnv *env, jobject o) {
+    mxt_host_stop();
+}
