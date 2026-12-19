@@ -62,7 +62,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v62";
+    static final String VERSION = "v63";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -77,9 +77,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // ax: 0 = offset from left edge, 1 = from right edge.  ay: 0 = from top, 1 = from bottom.  (offset to the near edge)
     static final Btn[] BTNS = {
         // top-right stack (menus and race): settings icon, Esc, Enter - positions measured from the user's mockup
-        new Btn("", "btn_menu",    1, 0, 0.26f, 0.19f, 0.95f, 0.94f, -9,   6, 0),
-        new Btn("", "btn_esc",     1, 0, 0.25f, 1.18f, 0.96f, 1.00f, 0x01, 6, 0),
-        new Btn("", "btn_enter",   1, 0, 0.26f, 2.20f, 0.95f, 1.01f, 0x1c, 6, 0),
+        new Btn("", "btn_menu",    1, 0, 0.26f, 0.19f, 1.09f, 1.08f, -9,   6, 0),
+        new Btn("", "btn_esc",     1, 0, 0.26f, 1.32f, 1.10f, 1.15f, 0x01, 6, 0),
+        new Btn("", "btn_enter",   1, 0, 0.26f, 2.52f, 1.09f, 1.16f, 0x1c, 6, 0),
         // race: Racing_UI art
         new Btn("", "btn_left",    0, 1, 0.50f, 0.50f, 2.50f, 2.50f, 0xcb, 6, 1),   // tilt left
         new Btn("", "btn_right",   0, 1, 3.20f, 0.50f, 2.50f, 2.50f, 0xcd, 6, 1),   // tilt right
@@ -239,7 +239,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static RectF closeRect(RectF card, float u) { return new RectF(card.right - 1.4f * u, card.top + 0.25f * u, card.right - 0.35f * u, card.top + 1.05f * u); }
     ArrayList<CardItem> cardItems(RectF card, float u) {
         ArrayList<CardItem> L = new ArrayList<>();
-        float pad = 0.5f * u, colW = (card.width() - 3f * pad) / 2f;
+        float pad = 0.5f * u, colW = card.width() - 2f * pad;       // one column: the buttons use the full width of the card
         float tw = (card.width() - 2f * pad - 0.12f * u * (TABS.length - 1)) / TABS.length;
         for (int t = 0; t < TABS.length; t++) {
             float tx = card.left + pad + t * (tw + 0.12f * u);
