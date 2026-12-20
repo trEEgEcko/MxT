@@ -1,0 +1,85 @@
+name: release
+# Builds the SIGNED release APK.
+#  * push a tag like v1.0.0 (or v1.0.0-rc1 for a pre-release)  -> a GitHub Release with the APK and its SHA-256
+#  * run it by hand (Actions > release > Run workflow)           -> the signed APK is kept as a build artifact only (a safe dry run)
+# The signing key is never in the repository: it comes from GitHub Secrets (see docs/RELEASING.md).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Decode the signing key
+        env:
+          KS_B64: ${{ secrets.MXT_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.MXT_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.MXT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.MXT_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::A signing secret is missing. Needed: MXT_KEYSTORE_BASE64, MXT_KEYSTORE_PASSWORD, MXT_KEY_ALIAS, MXT_KEY_PASSWORD (see docs/RELEASING.md)"
+            exit 1
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/mxt-release.jks"
+      - name: Build the signed release APK
+        env:
+          MXT_KEYSTORE_FILE: ${{ runner.temp }}/mxt-release.jks
+          MXT_KEYSTORE_PASSWORD: ${{ secrets.MXT_KEYSTORE_PASSWORD }}
+          MXT_KEY_ALIAS: ${{ secrets.MXT_KEY_ALIAS }}
+          MXT_KEY_PASSWORD: ${{ secrets.MXT_KEY_PASSWORD }}
+        run: gradle -p android assembleRelease --no-daemon
+      - name: Verify the signature, name the APK, write checksums and release notes
+        id: apk
+        run: |
+          NAME="MXT-Superbike-${GITHUB_REF_NAME}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$NAME" | tee cert.txt
+          APK_SHA=$(sha256sum "$NAME" | cut -d' ' -f1)
+          CERT_SHA=$(grep -m1 'certificate SHA-256 digest' cert.txt | awk '{print $NF}')
+          echo "$APK_SHA  $NAME" > SHA256SUMS.txt
+          cat > notes.md <<NOTES
+          **MXT Superbike ${GITHUB_REF_NAME#v}**
+
+          Play your own copy of *Manx TT Super Bike* (PC, 1995) on Android. The game is **not included**: you need \`MANXTT.EXE\` and its data files from a copy you own. See the README for setup.
+
+          **Official downloads only.** Check before you install:
+
+          - APK SHA-256: \`${APK_SHA}\`
+          - Signing certificate SHA-256: \`${CERT_SHA}\`
+
+          Install: allow installs from your browser or file manager, open the app, and allow *All files access* when asked. If Android says the app conflicts with an existing package, uninstall the older test build first (your game folder and music are not touched).
+
+          What changed: see CHANGELOG.md.
+          NOTES
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+      - name: Publish the GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.name }}" SHA256SUMS.txt \
+            --title "MXT Superbike ${GITHUB_REF_NAME#v}" --notes-file notes.md $PRE
+      - name: Keep the APK as an artifact (manual dry runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mxt-release-apk
+          path: |
+            MXT-Superbike-*.apk
+            SHA256SUMS.txt
+            notes.md

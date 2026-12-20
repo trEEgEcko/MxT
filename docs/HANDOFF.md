@@ -2,7 +2,7 @@
 
 Give the new session: this file, the newest source tarball (or the repo), `MANXTT.EXE`, and the latest `mxt_log_*.txt` **as a file** (pasted logs are cut). Read [DEVELOPMENT.md](DEVELOPMENT.md) first for the architecture and tests.
 
-## State (build v64, "core v64")
+## State (build v67, "core v67")
 
 * Everything in the README works on the test phone (moto g stylus 5G 2023, Android 14): widescreen, sound, 13 verified native regions, settings card, analog stick + sensitivity, gamepad, music player, Infinite Time, icon, name "MXT Superbike".
 * Last device log: race 48-77 fps (60.0 with the 60 fps limit), `[verify]` shows no mismatch, `[patch] infinite time ON` confirmed.
@@ -11,7 +11,7 @@ Give the new session: this file, the newest source tarball (or the repo), `MANXT
 ## Open items
 
 1. **Licence**: MIT (from the first skeleton). The copyright line still says `<your name or handle>` and must be filled in. The Issues tab is disabled on purpose; support goes through Discussions (enable it in the repo settings).
-2. **Signed release**: key, GitHub Secrets, workflow job, SHA-256 / certificate fingerprint in SECURITY.md (see [RELEASING.md](RELEASING.md)). Also bump `versionName` / `versionCode`.
+2. **Signed release**: workflow `.github/workflows/release.yml` and Gradle signing are in place (v67). Remaining: the owner creates / checks the four secrets, does a dry run, then tags (see [RELEASING.md](RELEASING.md)). Nothing in the Gradle signing or the real GitHub run has been tested yet; only the shell steps were run against stubs.
 3. Decide about the generated `.inc` files and the icon artwork (see RELEASING.md "Before the first public release").
 4. Optional: red "Exit game" button in the settings card; GLMANXTT.EXE / Glide support (separate project, see DEVELOPMENT.md).
 

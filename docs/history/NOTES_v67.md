@@ -1,0 +1,5 @@
+# v67 - release preparation
+* android/app/build.gradle: versionName 1.0.0, versionCode 10000; signingConfigs.release reads MXT_KEYSTORE_FILE / MXT_KEYSTORE_PASSWORD / MXT_KEY_ALIAS / MXT_KEY_PASSWORD from the environment (only if set); release: no R8, lint checks off (cannot be tested off-line).
+* .github/workflows/release.yml: tag v* -> signed APK -> GitHub Release (pre-release when the tag has a dash) with SHA-256 of the APK and of the signing certificate; manual run = dry run, APK kept as artifact. The shell steps (decode with/without secrets, naming, sha256, cert line, release text) were executed against a fake apksigner/APK and behave; Gradle signing and the GitHub run itself are UNTESTED.
+* Settings card: header shows the real versionName (read from the package), a footer line "Official source: github.com/trEEgEcko/MxT" on every tab; log header "MXT Superbike 1.0.0 (v67) | phone | Android ..". Dev build number v67 stays in the log (core v67).
+* Repo state seen: no keystore files in the repo or its history; workflows: android (debug APK on push) and CI (cmake + tool tests + refuse game files).

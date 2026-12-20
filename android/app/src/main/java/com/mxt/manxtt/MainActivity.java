@@ -63,7 +63,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v64";
+    static final String VERSION = "v67";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -104,6 +104,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // ---- settings (saved); opened from the SET button as a quick card with four tabs ----
+    String verName = VERSION;                       // the real versionName (1.0.0 ...), read from the package in onCreate
     static final String[] FN = { "Nearest", "Sharp", "Bilinear", "Trilinear" };
     static final String[] RN = { "Native", "720p", "480p" };
     static final String[] FPN = { "Off", "60", "45", "30" };
@@ -274,11 +275,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         cp.setColor(0xFF1C2430); cp.setTextSize(0.55f * u);
         c.drawText("Settings", card.left + 0.5f * u, card.top + 0.95f * u, cp);
         cp.setColor(0xFF8A94A3); cp.setTextSize(0.36f * u);
-        c.drawText("MXT Superbike " + VERSION, card.left + 3.6f * u, card.top + 0.92f * u, cp);
+        c.drawText("MXT Superbike " + verName, card.left + 3.6f * u, card.top + 0.92f * u, cp);
         RectF cl = closeRect(card, u);
         cp.setColor(0xFFE3E7EF); c.drawRoundRect(cl, 0.3f * u, 0.3f * u, cp);
         cp.setTextAlign(Paint.Align.CENTER); cp.setColor(0xFF1C2430); cp.setTextSize(0.5f * u);
         c.drawText("X", cl.centerX(), cl.centerY() + 0.18f * u, cp);
+        cp.setTextAlign(Paint.Align.CENTER); cp.setColor(0xFF8A94A3); cp.setTextSize(0.3f * u);
+        c.drawText("Official source: github.com/trEEgEcko/MxT", card.centerX(), card.bottom - 0.32f * u, cp);
         for (CardItem it : cardItems(card, u)) {
             boolean tab = it.g == 100;
             if (it.g == 101) {                                                       // analog sensitivity slider
@@ -444,6 +447,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("mxt", MODE_PRIVATE);
+        try { String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; if (vn != null && !vn.isEmpty()) verName = vn; } catch (Exception ex) { }
         filter = Math.max(0, Math.min(FN.length - 1, prefs.getInt("filter", 1))); res = Math.max(0, Math.min(RN.length - 1, prefs.getInt("res", 0)));
         ctl = Math.max(0, Math.min(CN.length - 1, prefs.getInt("ctl", 0))); touchAlways = prefs.getBoolean("touch", false);
         opac = Math.max(0, Math.min(ON.length - 1, prefs.getInt("opac", 2)));
@@ -579,7 +583,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     void shareLog() {
         try {
             StringBuilder sb = new StringBuilder();
-            sb.append("MXT Superbike ").append(VERSION).append(" | ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            sb.append("MXT Superbike ").append(verName).append(" (").append(VERSION).append(") | ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
               .append(" | Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
             if (msg != null && !msg.isEmpty()) sb.append("app message: ").append(msg).append('\n');
             String st = started ? nativeStopped() : null;

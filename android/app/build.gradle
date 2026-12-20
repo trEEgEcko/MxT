@@ -8,11 +8,33 @@ android {
         applicationId 'com.mxt.manxtt'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '0.1'
+        versionCode 10000                // 1.0.0 -> 10000 (major*10000 + minor*100 + patch)
+        versionName '1.0.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     externalNativeBuild {
         cmake { path 'src/main/cpp/CMakeLists.txt' }
+    }
+    // Release signing: the key is NOT in the repo. The release workflow decodes it from GitHub Secrets and passes these variables.
+    signingConfigs {
+        release {
+            def ks = System.getenv('MXT_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('MXT_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('MXT_KEY_ALIAS')
+                keyPassword System.getenv('MXT_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('MXT_KEYSTORE_FILE')) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+    lint {
+        checkReleaseBuilds false     // the release build must not depend on lint opinions that cannot be tested here
+        abortOnError false
     }
 }

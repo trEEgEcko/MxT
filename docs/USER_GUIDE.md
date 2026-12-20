@@ -47,6 +47,7 @@ If something is missing, the app says what it could not find (for example `Not f
 
 * **Black screen / "Allow 'All files access'"**: grant the permission in Android settings, then reopen the app.
 * **"Not found: ...MANXTT.EXE"**: check the folder name and spelling (`Download/Manx_TT_Super_Bike/`).
+* **"App not installed" / conflicts with an existing package**: an older test build with a different signature is installed. Uninstall it first (your game folder and music are not touched), then install the release.
 * **Slow or hot phone**: set *Frame limit* to 60 or 45 and *Resolution* to 720p; avoid Trilinear at Native.
 * **No music**: choose the folder again and check the track count shown under *Music folder*.
 * **Something else**: start a thread in Discussions and attach the log from *Share log* (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
