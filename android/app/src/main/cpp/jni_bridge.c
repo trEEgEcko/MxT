@@ -96,3 +96,7 @@ JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeFpsCap(JNIEnv *env
 JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeStop(JNIEnv *env, jobject o) {
     mxt_host_stop();
 }
+
+JNIEXPORT void JNICALL Java_com_mxt_manxtt_MainActivity_nativeInfTime(JNIEnv *env, jobject o, jboolean on) {
+    mxt_host_infinite_time(on ? 1 : 0);
+}

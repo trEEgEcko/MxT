@@ -55,6 +55,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     native void nativeProf();
     native void nativeFpsCap(int fps);
     native void nativeStop();
+    native void nativeInfTime(boolean on);
     native void nativeJoy(boolean on, int x, int y, int z, int buttons);
 
     // Game folder on the phone (the user's own files, never in the APK).
@@ -62,7 +63,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXE = DIR + "MANXTT.EXE";
     // optional widescreen builds, tried in this order; the plain MANXTT.EXE is the fallback
     static final String[] WIDE = { "MANXTT_hplus_1024x480.EXE", "MANXTT_hplus_960x432.EXE" };
-    static final String VERSION = "v63";
+    static final String VERSION = "v64";
 
     // ---- on-screen buttons. Sizes/positions are in units of u = screen height / 10 ----
     // shape: 0 = rounded box + label, 2..5 = drawn arrow up/down/left/right, 6 = picture from assets/ui
@@ -113,24 +114,24 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     static final float[] OPA = { 0.45f, 0.75f, 1.0f };
     static final String[] OFFON = { "Off", "On" };
     static final String[] FOLD = { "Choose folder", "Next track" };
-    static final String[] TOOLS = { "Share log", "Profile 12 s" };
+    static final String[] TOOLS = { "Share log" };
     static final String[] NONE = {};
     static final String[] TABS = { "Video", "Controls", "Music", "Tools" };
     // group index:            0     1      2     3      4     5     6      7      8     9
-    static final String[][] CG = { FPN, FN, RN, ON, CN, TU, OFFON, ON, FOLD, TOOLS, NONE };
-    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Control opacity", "Steering (touch)", "Touch controls with a pad", "Background music (races only)", "Music volume", "Music folder", "Tools", "Analog sensitivity" };
-    static final int[] COLUMN = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-    static final int[] GTAB = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 1 };
+    static final String[][] CG = { FPN, FN, RN, ON, CN, TU, OFFON, ON, FOLD, TOOLS, NONE, OFFON };
+    static final String[] GL = { "Frame limit (fps)", "Texture filter", "Resolution", "Control opacity", "Steering (touch)", "Touch controls with a pad", "Background music (races only)", "Music volume", "Music folder", "Tools", "Analog sensitivity", "Infinite time (race clock stops)" };
+    static final int[] COLUMN = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    static final int[] GTAB = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 1, 3 };
     volatile int filter = 1, res = 0, fpsIdx = 0, ctl = 0, opac = 2, cardTab = 0, musicVol = 1, sens = 33;   // sens 0..100 -> steering gain 0.5x .. 2.0x (33 = 1.0x)
     int sliderPid = -1;
     float sensGain() { return 0.5f + 1.5f * sens / 100f; }
-    volatile boolean touchAlways = false, cardOpen = false, musicOn = false;
+    volatile boolean touchAlways = false, cardOpen = false, musicOn = false, infTime = false;
     String musicDir = "";
     SharedPreferences prefs;
     String labelOf(Btn b) { return b.label; }
 
     int curVal(int g) {
-        switch (g) { case 0: return fpsIdx; case 1: return filter; case 2: return res; case 3: return opac; case 4: return ctl; case 5: return touchAlways ? 1 : 0; case 6: return musicOn ? 1 : 0; case 7: return musicVol; default: return -1; }
+        switch (g) { case 0: return fpsIdx; case 1: return filter; case 2: return res; case 3: return opac; case 4: return ctl; case 5: return touchAlways ? 1 : 0; case 6: return musicOn ? 1 : 0; case 7: return musicVol; case 11: return infTime ? 1 : 0; default: return -1; }
     }
     void sliderSet(float x) {
         int H = sv.getHeight(); float u = H / 10f;
@@ -151,9 +152,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         else if (g == 6) { musicOn = v == 1; hd.post(this::musicUpdate); }
         else if (g == 7) { musicVol = v; hd.post(this::musicVolume); }
         else if (g == 8) { if (v == 0) pickMusicFolder(); else hd.post(this::musicNext); }
-        else if (g == 9) { cardOpen = false; if (v == 0) shareLog(); else nativeProf(); }
+        else if (g == 9) { cardOpen = false; shareLog(); }
+        else if (g == 11) { infTime = v == 1; nativeInfTime(infTime); }
         prefs.edit().putInt("filter", filter).putInt("res", res).putInt("fps", fpsIdx).putInt("ctl", ctl).putInt("opac", opac).putBoolean("touch", touchAlways)
-                .putBoolean("music", musicOn).putInt("mvol", musicVol).putInt("sens", sens).putString("mdir", musicDir).apply();
+                .putBoolean("music", musicOn).putInt("mvol", musicVol).putInt("sens", sens).putBoolean("inft", infTime).putString("mdir", musicDir).apply();
         hd.post(this::applyDisplay);
         dirty = true;
     }
@@ -300,7 +302,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     c.drawText(st, it.r.left, it.r.bottom + 0.5f * u, cp);
                 }
             }
-            boolean sel = tab ? cardTab == it.v : (it.g < 8 && curVal(it.g) == it.v);
+            boolean sel = tab ? cardTab == it.v : ((it.g < 8 || it.g == 11) && curVal(it.g) == it.v);
             boolean dim = it.g == 2 && filter == 1;
             cp.setColor(sel ? (dim ? 0xFF9DB7EE : 0xFF2F6FE4) : 0xFFE3E7EF);
             c.drawRoundRect(it.r, 0.3f * u, 0.3f * u, cp);
@@ -446,6 +448,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         ctl = Math.max(0, Math.min(CN.length - 1, prefs.getInt("ctl", 0))); touchAlways = prefs.getBoolean("touch", false);
         opac = Math.max(0, Math.min(ON.length - 1, prefs.getInt("opac", 2)));
         sens = Math.max(0, Math.min(100, prefs.getInt("sens", 33)));
+        infTime = prefs.getBoolean("inft", false); nativeInfTime(infTime);
         musicOn = prefs.getBoolean("music", false); musicVol = Math.max(0, Math.min(ON.length - 1, prefs.getInt("mvol", 1))); musicDir = prefs.getString("mdir", "");
         musicScan();
         fpsIdx = Math.max(0, Math.min(FPN.length - 1, prefs.getInt("fps", 0)));

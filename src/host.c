@@ -41,6 +41,24 @@ static int apply_group(const char *name, const mxt_patch *p, int count) {
     fprintf(stderr, "[patch] %s applied (%d sites)\n", name, count);
     return 1;
 }
+static volatile int want_inf_time, inf_time_on;   /* Infinite Time switch (UI -> game thread) */
+/* Infinite Time: the race clock [0x4a8550] (milliseconds left, shown as TIME) is reduced by two instructions of the per-frame update (fn 0x435a20):
+ *   0x435a96 and 0x435ad1: sub [0x4a8550], eax  (29 05 50 85 4a 00).  Switching them to NOPs freezes the clock; time EXTENSION (an add elsewhere) still works,
+ *   lap times use a different counter (0x4a854c). Applied on the game thread between instructions, only on the stock bytes, never while eip is inside a site. */
+static void apply_inf_time(uint32_t eip) {
+    static const uint8_t sub_ins[6] = { 0x29, 0x05, 0x50, 0x85, 0x4a, 0x00 }, nops[6] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    static const uint32_t sites[2] = { 0x435a96u, 0x435ad1u };
+    int want = want_inf_time;
+    if (want == inf_time_on) return;
+    for (int i = 0; i < 2; i++) {
+        if (eip > sites[i] && eip < sites[i] + 6) return;                              /* mid-site: try again next frame */
+        if (memcmp((void *)(uintptr_t)sites[i], want ? sub_ins : nops, 6)) { fprintf(stderr, "[patch] infinite time: unexpected bytes at %08x, not changed\n", sites[i]); inf_time_on = want; return; }
+    }
+    for (int i = 0; i < 2; i++) { memcpy((void *)(uintptr_t)sites[i], want ? nops : sub_ins, 6); x86_icache_invalidate(sites[i], 6); }
+    inf_time_on = want;
+    fprintf(stderr, "[patch] infinite time %s\n", want ? "ON" : "OFF");
+}
+void mxt_host_infinite_time(int on) { want_inf_time = on ? 1 : 0; }
 static void apply_inmem_patches(const char *exe) {
     static const mxt_patch wide[] = {   /* mode request width 640 -> 1024 */
         {0x411ebb, 2, {0x80,0x02}, {0x00,0x04}}, {0x411ed8, 2, {0x80,0x02}, {0x00,0x04}}, {0x412b59, 2, {0x80,0x02}, {0x00,0x04}},
@@ -148,6 +166,7 @@ static void crash_install(void) {
 
 /* ---- on-demand sampling profiler: `touch mxt_prof_now` in the game folder starts a 12 s window; report goes to the log ---- */
 static char trig_path[1100];
+static int prof_auto;                       /* file mxt_prof_auto in the game folder: profile 45 s into every race (off for normal users: it slows the game for 12 s) */
 static volatile int prof_req;                 /* set by the PROF button */
 void mxt_host_prof(void) { prof_req = 1; }
 static uint32_t pf_addr[65536], pf_cnt[65536], pf_bucket[4096], pf_api, pf_total;
@@ -269,7 +288,7 @@ static void *game_thread(void *arg) {
     apply_inmem_patches(exe);
     { char dir[1024]; snprintf(dir, sizeof dir, "%s", exe);
       char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else strcpy(dir, ".");
-      mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir);
+      mxt_set_game_dir(dir); snprintf(trig_path, sizeof trig_path, "%s/mxt_prof_now", dir); { char ap[1100]; snprintf(ap, sizeof ap, "%s/mxt_prof_auto", dir); prof_auto = access(ap, F_OK) == 0; }
       { char sp[1100]; snprintf(sp, sizeof sp, "%s/mxt_sound_off", dir);
         if (access(sp, F_OK) == 0) { mxt_audio_off = 1; fprintf(stderr, "[audio] sound OFF (mxt_sound_off exists)\n"); } }
       { char vp[1100]; snprintf(vp, sizeof vp, "%s/mxt_hooks_verify", dir);
@@ -307,7 +326,7 @@ static void *game_thread(void *arg) {
         static double race_since; static int race_done;
         if (!pf_on && (++pf_chk & 255) == 0) {      /* every ~100 ms: auto profile 45 s into each race, or when the trigger file exists */
             struct timespec tq; clock_gettime(CLOCK_MONOTONIC, &tq); double nowq = tq.tv_sec + tq.tv_nsec / 1e9;
-            if (racing) { if (!race_since) race_since = nowq; else if (!race_done && nowq - race_since > 45.0) { race_done = 1; prof_req = 1; fprintf(stderr, "[prof] auto: 45 s into the race\n"); } }
+            if (racing && prof_auto) { if (!race_since) race_since = nowq; else if (!race_done && nowq - race_since > 45.0) { race_done = 1; prof_req = 1; fprintf(stderr, "[prof] auto: 45 s into the race\n"); } }
             else { race_since = 0; race_done = 0; }
             if (access(trig_path, F_OK) == 0) { unlink(trig_path); prof_req = 1; }
         }
@@ -323,6 +342,7 @@ static void *game_thread(void *arg) {
         { uint32_t e = c.eip; if (e >= 0x46c8acu && e < 0x46d000u) race_hits++; }   /* texture mapper: only the race uses it */
         if (mxt_frames != last) {                 /* a new frame: take a snapshot for the UI thread */
             last = mxt_frames; tp_host = 1;
+            apply_inf_time(c.eip);
             if (race_hits > 20) { if (race_score < 20) race_score++; } else if (race_score > 0) race_score--;
             int old_racing = racing, strip_nb = -1;
             race_hits = 0; int rc = race_score >= 3;   /* local: the UI thread must never see this intermediate guess */
@@ -379,7 +399,7 @@ int mxt_host_start(const char *exe_path) {
         rename(lp, pp);
         int fd = open(lp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 2); close(fd); }
-        fprintf(stderr, "[host] start %s (core v63)\n", exe_path);
+        fprintf(stderr, "[host] start %s (core v64)\n", exe_path);
     }
     stop_text[0] = 0; want_stop = 0; running = 1; started = 1;
     if (pthread_create(&th, 0, game_thread, 0)) { running = 0; started = 0; return -2; }
