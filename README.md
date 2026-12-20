@@ -1,64 +1,53 @@
-# MxT - Manx TT Super Bike (PC) native runner
+# MXT Superbike
 
-An experimental runner for the Windows PC version of **Manx TT Super Bike** (software-renderer
-build, `MANXTT.EXE`), aimed at Android. **Code only - bring your own game files.**
+Play your own copy of the 1995 PC racing game **Manx TT Super Bike** on an Android phone, in widescreen, with touch controls, gamepad support and a settings card.
 
-## Status (honest version)
+MXT Superbike is an *open source runner*: it does **not** contain the game. You bring `MANXTT.EXE` and the game data from a copy you own.
 
-This is **not** a recompilation or decompilation (yet). What exists today:
+> **Official downloads only:** [GitHub Releases](https://github.com/trEEgEcko/MxT/releases). Re-packaged copies on third-party APK sites are not ours and may contain ads or malware. See [SECURITY.md](SECURITY.md) to verify a download.
 
-- a **PE loader** that maps the original 32-bit `MANXTT.EXE` at its preferred base address,
-- an **x86 interpreter** (integer instructions + x87 FPU) that executes the original game code as-is,
-- **HLE** (high-level emulation) of the Win32 / DirectDraw / DirectInput / DirectSound calls the game makes,
-- a command-line test harness, `mxt_run`.
+## What you need
 
-With a legitimate copy of the game, the scripted run reaches the title screen, main menu, course select,
-transmission select and the start of a race (HUD, course map, speedometer), on a Moto G Stylus 5G (2023) under Termux.
+* An Android 8.0+ phone with a 64-bit ARM processor (arm64-v8a). Developed and tested on a Motorola moto g stylus 5G (2023), Android 14.
+* **Your own copy of the game**: the original Windows `MANXTT.EXE` plus its data files, copied into
+  `Download/Manx_TT_Super_Bike/` (internal storage).
+* The supported executable is the software-rendered `MANXTT.EXE`, 590,336 bytes, SHA-256
+  `6d87e268e3dde026fdc7f6467abef27929774d1c1e89ee7b891ea426b5cffe56`. Other builds may start, but the speed-ups only switch on for this one. The 3dfx Glide build (`GLMANXTT.EXE`) is not supported.
 
-Not done yet:
+## Features
 
-- no window or live display: frames are written to `.bmp` files for inspection,
-- no sound (DirectSound is stubbed), no joystick, no multiplayer (DirectPlay is refused),
-- no real touch input yet (keys are injected by script with `-k`),
-- speed: a 450-frame scripted run took roughly 30+ seconds on the phone (about 1.86 billion emulated
-  instructions, user-timed estimate), which is below real time; the interpreter is not optimised,
-- only the software build (`MANXTT.EXE`) is targeted; the Glide build (`GLMANXTT.EXE`) is not supported.
+* Runs the original executable through our own x86 interpreter and a re-implementation of the Win32 / DirectDraw / DirectInput / DirectSound calls the game uses. The file on disk is never modified.
+* **Widescreen 1024×480** with the HUD, dialogs and messages re-centred (patched in memory at run time).
+* **Speed**: hot loops run as native code that is checked against the interpreter while you play. On the test phone a race went from about 14 fps (first version) to 55-75 fps.
+* **Sound**: the game's DirectSound buffers are mixed in software and played through AAudio.
+* **Display options**: texture filter (Nearest / Sharp / Bilinear / Trilinear), resolution (Native / 720p / 480p), frame limit (Off / 60 / 45 / 30), control opacity.
+* **Controls**: on-screen D-pad *or* analog stick (with a sensitivity slider), brake and gas pedals, gear up / down, camera, Esc / Enter; USB or Bluetooth gamepads.
+* **Background music** from your own folder of audio files, played only during races.
+* **Infinite Time** switch (practice / cheat) in the Tools tab.
 
-Static recompilation of hot functions is a possible later step for speed; it has not been started.
+## Quick start
 
-## What is in this repo
+1. Install the APK from Releases (allow installs from your browser or file manager when Android asks).
+2. Copy the game folder to `Download/Manx_TT_Super_Bike/`.
+3. Open **MXT Superbike**. When asked, allow **All files access** (needed to read the game folder and your music), then come back to the app.
+4. Tap the round menu icon (top right) for the settings card.
 
-- `src/pe_loader.*` - maps the PE image at 0x400000.
-- `src/x86.*` - the interpreter (flat 32-bit model, segment registers ignored, double-precision x87).
-- `src/hle.*` - Win32 API replacements (files with case-insensitive paths, timers, registry stubs, ...).
-- `src/com.*` - fake DirectDraw / DirectInput / DirectSound objects (8-bit palettized surfaces).
-- `src/run_main.c` - `mxt_run` harness. `src/main.c` - build stub.
-- `tools/` - hash check, leak check, import listing, `map_iat_calls.py`.
+More detail: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-## What is NOT in this repo (on purpose)
+## Help and feedback
 
-No game executables, DLLs, data files, screenshots, frame dumps, disassembly or generated output.
-`generated/` and `cache/` are git-ignored. Run `tools/leak_check.py` before sharing any build.
-Frame dumps contain the game's artwork - never commit them.
+Questions and bug reports: use the repository's **Discussions** tab. Please attach the log from *Settings > Tools > Share log* (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-## Build and run (Termux or Linux)
+## Known limitations
 
-```
-clang -O1 -Wall -o generated/mxt_run src/run_main.c src/x86.c src/hle.c src/pe_loader.c src/com.c -lm
-./generated/mxt_run /path/to/MANXTT.EXE 3000000000 -f 450 -k 20:1c:4 -k 120:1c:4 -e 30 -d generated/last.bmp
-```
+* Only the supported executable above is accelerated; only tested on one phone model.
+* Not supported: the Glide build, network / link play, playing CD-audio from a disc (use the Music tab with your own files).
+* Some rarely used game paths are not covered by the speed-ups and run slower.
 
-Options: `-t` trace API calls, `-f N` stop after N frames, `-d file.bmp` save the last frame,
-`-e N` save a frame every N frames to `generated/f_NNNN.bmp`, `-k frame:scancode_hex:hold` hold a
-DirectInput key (`1c` = Enter). `mxt_run` is not wired into CMake/CI yet.
+## Building
 
-Your game folder must contain `MANXTT.EXE` and the `DATA`, `ENGLISH`, `PICS` folders next to it.
+Debug APKs are built by GitHub Actions (`.github/workflows`) without any game files. Details, tests and the source map are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Credits and disclosure
+## Legal
 
-Project owner, testing on real hardware and direction: **trEEgEcko**.
-The code in this repo was written with AI assistance (Claude, by Anthropic), step by step, and tested on
-the owner's device. Manx TT Super Bike belongs to its respective rights holders; this project is not
-affiliated with or endorsed by them.
-
-License: MIT (see `LICENSE`).
+MXT Superbike is an independent project, not affiliated with or endorsed by the owners of Manx TT Super Bike. Game names and trademarks belong to their owners. No game code or assets are shipped in the APK. See [NOTICE.md](NOTICE.md), [PRIVACY.md](PRIVACY.md) and the [LICENSE](LICENSE).

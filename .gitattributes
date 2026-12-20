@@ -1,0 +1,4 @@
+# GitHub's language bar counted the generated C .inc files as "Assembly". Tell it what they are.
+*.inc linguist-language=C
+src/x86_regions.inc linguist-generated=true
+src/x86_persp.inc linguist-generated=true
