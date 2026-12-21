@@ -17,7 +17,7 @@ A modified or re-signed APK will show a different certificate and will not updat
 
 | Release | APK SHA-256 | Signing certificate SHA-256 |
 |---|---|---|
-| (first signed release not published yet) | | |
+| v1.0.0 | `fedc931bea0b1cd5d1d0546d67566da76d3f4a64246b69a8520d02b7beb87145` | `46928e839e044b6d1fbea596f26973e62cc5a3a54e4c164ae24e51715a5786cb` |
 
 ## Reporting a problem
 
